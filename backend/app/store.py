@@ -84,3 +84,13 @@ def next_order_number() -> str:
                 (value, "order_number"),
             )
     return f"OF-{value}"
+
+def dashboard() -> DashboardSummary:
+    order_value = sum((o["total"] for o in ORDERS), Decimal("0"))
+    outstanding = sum((o["outstanding"] for o in ORDERS), Decimal("0"))
+    return DashboardSummary(
+        total_orders=len(ORDERS),
+        pending_orders=sum(o["status"] == "pending" for o in ORDERS),
+        order_value=order_value,
+        outstanding=outstanding,
+    )
