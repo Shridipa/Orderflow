@@ -1,12 +1,14 @@
-from datetime import date, datetime
+from datetime import datetime
 from decimal import Decimal
 from enum import Enum
 from pydantic import BaseModel, Field
+
 
 class PaymentStatus(str, Enum):
     unpaid = "unpaid"
     partially_paid = "partially_paid"
     paid = "paid"
+
 
 class OrderStatus(str, Enum):
     pending = "pending"
@@ -15,8 +17,10 @@ class OrderStatus(str, Enum):
     ready = "ready"
     delivered = "delivered"
 
+
 class ExtractRequest(BaseModel):
     message: str = Field(min_length=8, max_length=6000)
+
 
 class ExtractedOrder(BaseModel):
     customer_name: str | None = None
@@ -25,7 +29,7 @@ class ExtractedOrder(BaseModel):
     quantity: int = Field(default=1, ge=1, le=1000)
     unit_price: Decimal | None = Field(default=None, ge=0)
     delivery_location: str | None = None
-    delivery_date: date | None = None
+    delivery_date: str | None = None
     customisation: str | None = None
     advance_payment: Decimal = Field(default=Decimal("0"), ge=0)
     payment_status: PaymentStatus = PaymentStatus.unpaid
@@ -33,24 +37,40 @@ class ExtractedOrder(BaseModel):
     missing_fields: list[str] = []
     source: str = "fallback"
 
+
+class OrderItemCreate(BaseModel):
+    product: str = Field(min_length=1, max_length=160)
+    quantity: int = Field(ge=1, le=1000)
+    line_total: Decimal = Field(ge=0)
+
+
+class OrderItemOut(OrderItemCreate):
+    pass
+
+
 class OrderCreate(BaseModel):
     customer_name: str = Field(min_length=1, max_length=120)
     customer_phone: str | None = None
-    product: str = Field(min_length=1, max_length=160)
+    # Legacy single-item fields remain accepted for existing API clients.
+    product: str | None = Field(default=None, min_length=1, max_length=160)
     quantity: int = Field(default=1, ge=1, le=1000)
-    unit_price: Decimal = Field(ge=0)
+    unit_price: Decimal | None = Field(default=None, ge=0)
+    items: list[OrderItemCreate] = Field(default_factory=list)
     delivery_location: str | None = None
-    delivery_date: date | None = None
+    delivery_date: str | None = None
     customisation: str | None = None
     delivery_charge: Decimal = Field(default=Decimal("0"), ge=0)
     advance_payment: Decimal = Field(default=Decimal("0"), ge=0)
     raw_message: str | None = None
 
+
 class StatusUpdate(BaseModel):
     status: OrderStatus
 
+
 class PaymentCreate(BaseModel):
     amount: Decimal = Field(gt=0)
+
 
 class OrderOut(BaseModel):
     id: str
@@ -59,17 +79,19 @@ class OrderOut(BaseModel):
     customer_phone: str | None = None
     product: str
     quantity: int
-    unit_price: Decimal
+    unit_price: Decimal | None = None
+    items: list[OrderItemOut]
     total: Decimal
     amount_paid: Decimal
     outstanding: Decimal
     payment_status: PaymentStatus
     status: OrderStatus
     delivery_location: str | None = None
-    delivery_date: date | None = None
+    delivery_date: str | None = None
     customisation: str | None = None
     created_at: datetime
     raw_message: str | None = None
+
 
 class DashboardSummary(BaseModel):
     total_orders: int
