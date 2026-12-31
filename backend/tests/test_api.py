@@ -1,8 +1,18 @@
+import pytest
 from fastapi.testclient import TestClient
+import app.store as store
 from app.main import app
 from app.store import ORDERS
 
 client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def isolate_test_workspace(tmp_path, monkeypatch):
+    """Keep API tests away from a developer's real SQLite workspace."""
+    monkeypatch.setattr(store, "DB_PATH", tmp_path / "test-workspace.db")
+    yield
+    ORDERS.clear()
 
 
 def test_health():
@@ -237,3 +247,47 @@ def test_sqlite_store_restores_order_and_payment_history(tmp_path):
     assert restored[0]["outstanding"] == Decimal("900")
     assert restored[0]["payments"][0]["amount"] == Decimal("300")
     assert restored[0]["payments"][0]["method"] == "UPI"
+
+
+
+def test_order_numbers_are_not_reused_after_deletion():
+    first = client.post("/api/v1/orders", json={
+        "customer_name": "First", "product": "Cake", "unit_price": "500"
+    })
+    assert first.status_code == 201
+    first_number = first.json()["order_number"]
+    assert client.delete(f"/api/v1/orders/{first.json()['id']}").status_code == 204
+
+    second = client.post("/api/v1/orders", json={
+        "customer_name": "Second", "product": "Cake", "unit_price": "600"
+    })
+    assert second.status_code == 201
+    assert second.json()["order_number"] != first_number
+    assert second.json()["order_number"] == "OF-1002"
+
+
+def test_dashboard_reports_order_value_without_inventing_profit():
+    created = client.post("/api/v1/orders", json={
+        "customer_name": "Dashboard Customer",
+        "items": [{"product": "Cake", "quantity": 1, "line_total": "1000"}],
+        "advance_payment": "250",
+    })
+    assert created.status_code == 201
+    summary = client.get("/api/v1/dashboard/summary")
+    assert summary.status_code == 200
+    assert summary.json()["order_value"] == "1000"
+    assert summary.json()["outstanding"] == "750"
+    assert "estimated_profit" not in summary.json()
+
+
+def test_order_creation_rejects_invalid_quantities_and_negative_prices():
+    invalid_quantity = client.post("/api/v1/orders", json={
+        "customer_name": "Invalid Quantity",
+        "items": [{"product": "Cake", "quantity": 0, "line_total": "500"}],
+    })
+    negative_price = client.post("/api/v1/orders", json={
+        "customer_name": "Negative Price",
+        "items": [{"product": "Cake", "quantity": 1, "line_total": "-1"}],
+    })
+    assert invalid_quantity.status_code == 422
+    assert negative_price.status_code == 422
