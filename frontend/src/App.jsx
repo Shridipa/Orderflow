@@ -102,7 +102,7 @@ function NewOrder({ onSave, notify, saving }) {
   </section>;
 }
 
-function OrderBook({ orders, onStatus, onDelete, onNew, onLoadDemo, demoLoading, busyId }) {
+function OrderBook({ orders, onStatus, onDelete, onNew, onLoadDemo, demoLoading, busyId, onCollectPayment }) {
   const [filter, setFilter] = useState("All"), [search, setSearch] = useState("");
   const totals = useMemo(() => orders.reduce((a, o) => { a.revenue += o.total; a.collected += o.advance; a.pending += o.balance; return a; }, { revenue: 0, collected: 0, pending: 0 }), [orders]);
   const filtered = orders.filter(o => (filter === "All" || o.status === filter) && (!search.trim() || o.customer.toLowerCase().includes(search.toLowerCase()) || o.items.some(i => i.name.toLowerCase().includes(search.toLowerCase()))));
@@ -111,7 +111,7 @@ function OrderBook({ orders, onStatus, onDelete, onNew, onLoadDemo, demoLoading,
     {orders.some(order => order.isDemo) && <div className="demo-banner"><strong>SIMULATED DEMO WORKSPACE</strong><span>These fictional bakery orders are sample data, not real customer transactions.</span></div>}
     <div className="stats-grid"><div className="stat-card"><div className="stat-label">Total orders</div><div className="stat-value">{orders.length}</div></div><div className="stat-card"><div className="stat-label">Order value</div><div className="stat-value">{money(totals.revenue)}</div></div><div className="stat-card"><div className="stat-label">Advance collected</div><div className="stat-value emerald">{money(totals.collected)}</div></div><div className="stat-card"><div className="stat-label">Balance pending</div><div className="stat-value maroon">{money(totals.pending)}</div></div></div>
     <div className="card"><div className="toolbar"><div className="filter-pills">{["All", ...STATUSES].map(s => <button key={s} className={"filter-pill " + (filter === s ? "active" : "")} onClick={() => setFilter(s)}>{s}</button>)}</div><input className="search-input" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search customer or item..."/></div>
-      <div className="table-wrap"><table><thead><tr><th>Customer</th><th>Items</th><th>Delivery</th><th>Total</th><th>Balance</th><th>Status</th><th/></tr></thead><tbody>{filtered.length === 0 ? <tr><td colSpan="7" className="empty-row">{orders.length === 0 ? <><strong>No orders in this workspace yet.</strong><p>Load a fictional bakery dataset to explore the full order workflow.</p><button className="btn btn-primary btn-sm" disabled={demoLoading} onClick={onLoadDemo}>{demoLoading ? "Loading demo data..." : "Load 24 demo orders"}</button></> : "No orders match this view."}</td></tr> : filtered.map(o => <tr key={o.id}><td className="customer-cell"><strong>{o.customer}</strong><span>{o.orderNumber}{o.isDemo ? " · DEMO" : ""}{o.notes ? " · " + o.notes : ""}</span></td><td className="items-cell">{o.items.map(i => i.qty + "× " + i.name).join(", ")}</td><td>{o.delivery || "Not specified"}</td><td className="bold-cell">{money(o.total)}</td><td className={"bold-cell " + (o.balance > 0 ? "maroon" : "emerald")}>{o.balance > 0 ? money(o.balance) : "Paid"}</td><td><select className={"status-select " + statusClass(o.status)} value={o.status} disabled={busyId === o.id} onChange={e => onStatus(o.id, e.target.value)}>{STATUSES.map(s => <option key={s}>{s}</option>)}</select></td><td><button className="icon-btn" aria-label={"Delete order " + o.orderNumber} disabled={busyId === o.id} onClick={() => onDelete(o.id)}>×</button></td></tr>)}</tbody></table></div>
+      <div className="table-wrap"><table><thead><tr><th>Customer</th><th>Items</th><th>Delivery</th><th>Total</th><th>Balance</th><th>Status</th><th>Payment</th><th/></tr></thead><tbody>{filtered.length === 0 ? <tr><td colSpan="8" className="empty-row">{orders.length === 0 ? <><strong>No orders in this workspace yet.</strong><p>Load a fictional bakery dataset to explore the full order workflow.</p><button className="btn btn-primary btn-sm" disabled={demoLoading} onClick={onLoadDemo}>{demoLoading ? "Loading demo data..." : "Load 24 demo orders"}</button></> : "No orders match this view."}</td></tr> : filtered.map(o => <tr key={o.id}><td className="customer-cell"><strong>{o.customer}</strong><span>{o.orderNumber}{o.isDemo ? " · DEMO" : ""}{o.notes ? " · " + o.notes : ""}</span></td><td className="items-cell">{o.items.map(i => i.qty + "× " + i.name).join(", ")}</td><td>{o.delivery || "Not specified"}</td><td className="bold-cell">{money(o.total)}</td><td className={"bold-cell " + (o.balance > 0 ? "maroon" : "emerald")}>{o.balance > 0 ? money(o.balance) : "Paid"}</td><td><select className={"status-select " + statusClass(o.status)} value={o.status} disabled={busyId === o.id} onChange={e => onStatus(o.id, e.target.value)}>{STATUSES.map(s => <option key={s}>{s}</option>)}</select></td><td>{o.balance > 0 ? <button className="btn btn-secondary btn-sm" disabled={busyId === o.id} onClick={() => onCollectPayment(o)}>Collect</button> : <span className="emerald">Paid</span>}</td><td><button className="icon-btn" aria-label={"Delete order " + o.orderNumber} disabled={busyId === o.id} onClick={() => onDelete(o.id)}>×</button></td></tr>)}</tbody></table></div>
     </div>
   </section>;
 }
@@ -188,6 +188,20 @@ export default function App() {
     catch (err) { setError(err.message || "Could not update status."); }
     finally { setBusyId(null); }
   }
+  async function collectPayment(order) {
+    const entered = window.prompt("Enter payment received for " + order.orderNumber + ". Outstanding: " + money(order.balance), String(order.balance));
+    if (entered === null) return;
+    const amount = Number(entered);
+    if (!Number.isFinite(amount) || amount <= 0) { notify("Enter a valid payment amount greater than zero."); return; }
+    if (amount > order.balance) { notify("Payment cannot exceed the outstanding balance."); return; }
+    setBusyId(order.id); setError("");
+    try {
+      const updated = await request("/orders/" + order.id + "/payments", { method: "POST", body: JSON.stringify({ amount }) });
+      setOrders(old => old.map(item => item.id === order.id ? fromApi(updated) : item));
+      notify("Payment of " + money(amount) + " recorded for " + order.orderNumber + ".");
+    } catch (err) { setError(err.message || "Could not record payment."); }
+    finally { setBusyId(null); }
+  }
   async function deleteOrder(id) {
     if (!window.confirm("Delete this order from the backend? This cannot be undone.")) return;
     setBusyId(id); setError("");
@@ -197,6 +211,6 @@ export default function App() {
   }
   return <div className="app-shell"><Sidebar active={active} onSelect={setActive} count={orders.length} connected={connected}/><main className="main">
     {error && <p role="alert" className="api-error">{error}</p>}
-    {loading ? <div className="card">Loading orders from backend...</div> : active === "dashboard" ? <BusinessOverview orders={orders} onLoadDemo={loadDemo} demoLoading={demoLoading} onOpenOrders={() => setActive("book")}/> : active === "new" ? <NewOrder onSave={saveOrder} notify={notify} saving={saving}/> : <OrderBook orders={orders} onStatus={updateStatus} onDelete={deleteOrder} onNew={() => setActive("new")} onLoadDemo={loadDemo} demoLoading={demoLoading} busyId={busyId}/>}
+    {loading ? <div className="card">Loading orders from backend...</div> : active === "dashboard" ? <BusinessOverview orders={orders} onLoadDemo={loadDemo} demoLoading={demoLoading} onOpenOrders={() => setActive("book")}/> : active === "new" ? <NewOrder onSave={saveOrder} notify={notify} saving={saving}/> : <OrderBook orders={orders} onStatus={updateStatus} onDelete={deleteOrder} onNew={() => setActive("new")} onLoadDemo={loadDemo} demoLoading={demoLoading} busyId={busyId} onCollectPayment={collectPayment}/>}
   </main><div className={"toast " + (toast ? "show" : "")}>{toast}</div></div>;
 }
