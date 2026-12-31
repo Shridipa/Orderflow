@@ -88,6 +88,7 @@ async def create_order(payload: OrderCreate):
         "total": total,
         "amount_paid": paid,
         "outstanding": total - paid,
+        "payments": ([{"id": str(uuid4()), "amount": paid, "method": "Advance", "note": "Advance received when order was created", "received_at": datetime.now(timezone.utc)}] if paid > 0 else []),
         "payment_status": (
             PaymentStatus.paid if paid == total
             else PaymentStatus.partially_paid if paid > 0
@@ -131,6 +132,10 @@ async def add_payment(order_id: str, payload: PaymentCreate):
         raise HTTPException(422, "Payment exceeds outstanding balance")
     order["amount_paid"] += payload.amount
     order["outstanding"] -= payload.amount
+    order.setdefault("payments", []).append({
+        "id": str(uuid4()), "amount": payload.amount, "method": payload.method,
+        "note": payload.note, "received_at": datetime.now(timezone.utc),
+    })
     order["payment_status"] = (
         PaymentStatus.paid if order["outstanding"] == 0 else PaymentStatus.partially_paid
     )
