@@ -16,6 +16,7 @@ def _connect(path: str | Path | None = None) -> sqlite3.Connection:
     db_path.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(db_path)
     connection.execute("CREATE TABLE IF NOT EXISTS orders (id TEXT PRIMARY KEY, payload TEXT NOT NULL)")
+    connection.execute("CREATE TABLE IF NOT EXISTS counters (name TEXT PRIMARY KEY, value INTEGER NOT NULL)")
     return connection
 
 
@@ -59,21 +60,27 @@ def save_orders(orders: list[dict] | None = None, path: str | Path | None = None
 
 
 def next_order_number() -> str:
-    """Return the next human-readable number without reusing deleted numbers."""
-    used_numbers = []
-    for order in ORDERS:
-        number = str(order.get("order_number", ""))
-        if number.startswith("OF-") and number[3:].isdigit():
-            used_numbers.append(int(number[3:]))
-    return f"OF-{max(used_numbers, default=1000) + 1}"
-
-
-def dashboard() -> DashboardSummary:
-    order_value = sum((o["total"] for o in ORDERS), Decimal("0"))
-    outstanding = sum((o["outstanding"] for o in ORDERS), Decimal("0"))
-    return DashboardSummary(
-        total_orders=len(ORDERS),
-        pending_orders=sum(o["status"] == "pending" for o in ORDERS),
-        order_value=order_value,
-        outstanding=outstanding,
-    )
+    """Allocate a durable sequential number that is not reused after deletion."""
+    with _connect() as connection:
+        row = connection.execute(
+            "SELECT value FROM counters WHERE name = ?", ("order_number",)
+        ).fetchone()
+        if row is None:
+            existing = connection.execute("SELECT payload FROM orders").fetchall()
+            used_numbers = []
+            for (raw_payload,) in existing:
+                number = str(json.loads(raw_payload).get("order_number", ""))
+                if number.startswith("OF-") and number[3:].isdigit():
+                    used_numbers.append(int(number[3:]))
+            value = max(used_numbers, default=1000) + 1
+            connection.execute(
+                "INSERT INTO counters (name, value) VALUES (?, ?)",
+                ("order_number", value),
+            )
+        else:
+            value = row[0] + 1
+            connection.execute(
+                "UPDATE counters SET value = ? WHERE name = ?",
+                (value, "order_number"),
+            )
+    return f"OF-{value}"
