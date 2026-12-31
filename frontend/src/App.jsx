@@ -33,7 +33,7 @@ function fromApi(order) {
     delivery: order.delivery_date || "Not specified",
     items: (order.items || []).map((item, index) => ({ id: order.id + "-" + index, qty: item.quantity, name: item.product, total: Number(item.line_total) })),
     advance: Number(order.amount_paid), total: Number(order.total), balance: Number(order.outstanding),
-    notes: order.customisation || "", status: STATUS_FROM_API[order.status] || "Pending", isDemo: Boolean(order.is_demo), isDemo: Boolean(order.is_demo)
+    notes: order.customisation || "", status: STATUS_FROM_API[order.status] || "Pending", isDemo: Boolean(order.is_demo), createdAt: order.created_at
   };
 }
 
@@ -54,6 +54,7 @@ function Sidebar({ active, onSelect, count, connected }) {
   return <aside className="sidebar">
     <div className="brand"><div className="brand-icon">O</div><span className="brand-name">OrderFlow</span><span className="brand-badge">Studio</span></div>
     <nav className="nav">
+      <button className={"nav-btn " + (active === "dashboard" ? "active" : "")} onClick={() => onSelect("dashboard")}>Business overview</button>
       <button className={"nav-btn " + (active === "new" ? "active" : "")} onClick={() => onSelect("new")}>New order</button>
       <button className={"nav-btn " + (active === "book" ? "active" : "")} onClick={() => onSelect("book")}><span>Order book</span><span className="nav-count">{count}</span></button>
     </nav>
@@ -107,8 +108,7 @@ function OrderBook({ orders, onStatus, onDelete, onNew, onLoadDemo, demoLoading,
   const filtered = orders.filter(o => (filter === "All" || o.status === filter) && (!search.trim() || o.customer.toLowerCase().includes(search.toLowerCase()) || o.items.some(i => i.name.toLowerCase().includes(search.toLowerCase()))));
   const statusClass = s => s === "In Progress" ? "status-progress" : s === "Ready" ? "status-ready" : s === "Delivered" ? "status-delivered" : "status-pending";
   return <section><div className="page-header"><div><span className="eyebrow">Ledger</span><h1 className="page-title">Order book</h1><p className="page-subtitle">Track active deliveries, advances received, and balances remaining.</p></div><button className="btn btn-primary" onClick={onNew}>+ New order</button></div>
-    {orders.some(order => order.isDemo) && <div className="demo-banner"><strong>SIMULATED DEMO WORKSPACE</strong><span>These 24 fictional bakery orders are sample data, not real customer transactions.</span></div>}
-    {orders.some(order => order.isDemo) && <div className="demo-banner"><strong>SIMULATED DEMO WORKSPACE</strong><span>These 24 fictional bakery orders are sample data, not real customer transactions.</span></div>}
+    {orders.some(order => order.isDemo) && <div className="demo-banner"><strong>SIMULATED DEMO WORKSPACE</strong><span>These fictional bakery orders are sample data, not real customer transactions.</span></div>}
     <div className="stats-grid"><div className="stat-card"><div className="stat-label">Total orders</div><div className="stat-value">{orders.length}</div></div><div className="stat-card"><div className="stat-label">Order value</div><div className="stat-value">{money(totals.revenue)}</div></div><div className="stat-card"><div className="stat-label">Advance collected</div><div className="stat-value emerald">{money(totals.collected)}</div></div><div className="stat-card"><div className="stat-label">Balance pending</div><div className="stat-value maroon">{money(totals.pending)}</div></div></div>
     <div className="card"><div className="toolbar"><div className="filter-pills">{["All", ...STATUSES].map(s => <button key={s} className={"filter-pill " + (filter === s ? "active" : "")} onClick={() => setFilter(s)}>{s}</button>)}</div><input className="search-input" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search customer or item..."/></div>
       <div className="table-wrap"><table><thead><tr><th>Customer</th><th>Items</th><th>Delivery</th><th>Total</th><th>Balance</th><th>Status</th><th/></tr></thead><tbody>{filtered.length === 0 ? <tr><td colSpan="7" className="empty-row">{orders.length === 0 ? <><strong>No orders in this workspace yet.</strong><p>Load a fictional bakery dataset to explore the full order workflow.</p><button className="btn btn-primary btn-sm" disabled={demoLoading} onClick={onLoadDemo}>{demoLoading ? "Loading demo data..." : "Load 24 demo orders"}</button></> : "No orders match this view."}</td></tr> : filtered.map(o => <tr key={o.id}><td className="customer-cell"><strong>{o.customer}</strong><span>{o.orderNumber}{o.isDemo ? " · DEMO" : ""}{o.notes ? " · " + o.notes : ""}</span></td><td className="items-cell">{o.items.map(i => i.qty + "× " + i.name).join(", ")}</td><td>{o.delivery || "Not specified"}</td><td className="bold-cell">{money(o.total)}</td><td className={"bold-cell " + (o.balance > 0 ? "maroon" : "emerald")}>{o.balance > 0 ? money(o.balance) : "Paid"}</td><td><select className={"status-select " + statusClass(o.status)} value={o.status} disabled={busyId === o.id} onChange={e => onStatus(o.id, e.target.value)}>{STATUSES.map(s => <option key={s}>{s}</option>)}</select></td><td><button className="icon-btn" aria-label={"Delete order " + o.orderNumber} disabled={busyId === o.id} onClick={() => onDelete(o.id)}>×</button></td></tr>)}</tbody></table></div>
@@ -116,8 +116,37 @@ function OrderBook({ orders, onStatus, onDelete, onNew, onLoadDemo, demoLoading,
   </section>;
 }
 
+function BusinessOverview({ orders, onLoadDemo, demoLoading, onOpenOrders }) {
+  const total = orders.reduce((sum, order) => sum + order.total, 0);
+  const collected = orders.reduce((sum, order) => sum + order.advance, 0);
+  const outstanding = orders.reduce((sum, order) => sum + order.balance, 0);
+  const atRisk = orders.filter(order => order.balance > 0 && order.delivery && !["Not specified", ""].includes(order.delivery) && !Number.isNaN(Date.parse(order.delivery)) && Date.parse(order.delivery) < Date.now() && order.status !== "Delivered");
+  const statusCounts = STATUSES.map(status => ({ status, count: orders.filter(order => order.status === status).length }));
+  const lastSeven = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(); date.setHours(0,0,0,0); date.setDate(date.getDate() - (6-index));
+    const key = date.toISOString().slice(0,10);
+    return { label: date.toLocaleDateString("en-IN", { weekday: "short" }), count: orders.filter(order => order.createdAt && new Date(order.createdAt).toISOString().slice(0,10) === key).length };
+  });
+  const maxDaily = Math.max(1, ...lastSeven.map(day => day.count));
+  const paidPct = total > 0 ? Math.round(collected / total * 100) : 0;
+  return <section>
+    <div className="page-header"><div><span className="eyebrow">Business intelligence · Bakery workspace</span><h1 className="page-title">Business overview</h1><p className="page-subtitle">A live snapshot of orders, collections and fulfilment performance.</p></div><button className="btn btn-secondary" onClick={onOpenOrders}>View order book →</button></div>
+    {orders.some(order => order.isDemo) && <div className="demo-banner"><strong>SIMULATED BUSINESS DATA</strong><span>All figures below are generated for product demonstration; they are not actual sales or customer activity.</span></div>}
+    {orders.length === 0 ? <div className="card overview-empty"><h2>Bring the bakery workspace to life</h2><p>Load 24 fictional orders to explore payment visibility, fulfilment stages and business insights.</p><button className="btn btn-primary" disabled={demoLoading} onClick={onLoadDemo}>{demoLoading ? "Loading demo data..." : "Load 24 demo orders"}</button></div> : <>
+      <div className="stats-grid overview-stats"><div className="stat-card"><div className="stat-label">Order value</div><div className="stat-value">{money(total)}</div><div className="stat-foot">Value of {orders.length} orders</div></div><div className="stat-card"><div className="stat-label">Payments collected</div><div className="stat-value emerald">{money(collected)}</div><div className="stat-foot">{paidPct}% of order value collected</div></div><div className="stat-card"><div className="stat-label">Outstanding balance</div><div className="stat-value maroon">{money(outstanding)}</div><div className="stat-foot">Still to be collected</div></div><div className="stat-card"><div className="stat-label">Payment follow-ups</div><div className="stat-value">{orders.filter(order => order.balance > 0).length}</div><div className="stat-foot">Orders with a remaining balance</div></div></div>
+      <div className="overview-grid">
+        <div className="card"><div className="card-header"><div><h2 className="card-title">Fulfilment pipeline</h2><p className="panel-subtitle">Where every order currently stands</p></div><span className="panel-total">{orders.length} orders</span></div><div className="pipeline-list">{statusCounts.map(item => <div className="pipeline-row" key={item.status}><span>{item.status}</span><div className="pipeline-track"><div className="pipeline-fill" style={{width: (item.count / Math.max(1,orders.length) * 100) + "%"}}/></div><strong>{item.count}</strong></div>)}</div></div>
+        <div className="card"><div className="card-header"><div><h2 className="card-title">Collection health</h2><p className="panel-subtitle">Paid versus still outstanding</p></div></div><div className="collection-figure">{paidPct}<span>% collected</span></div><div className="collection-track"><div style={{width: paidPct + "%"}}/></div><div className="collection-legend"><span><i className="legend-dot collected-dot"/>Collected {money(collected)}</span><span><i className="legend-dot due-dot"/>Due {money(outstanding)}</span></div></div>
+        <div className="card"><div className="card-header"><div><h2 className="card-title">Order activity</h2><p className="panel-subtitle">Orders created over the last 7 days</p></div></div><div className="activity-chart">{lastSeven.map(day => <div className="activity-day" key={day.label}><div className="activity-bar-wrap"><div className="activity-bar" style={{height: Math.max(4, day.count / maxDaily * 100) + "%"}} title={day.count + " orders"}/></div><strong>{day.count}</strong><span>{day.label}</span></div>)}</div></div>
+        <div className="card"><div className="card-header"><div><h2 className="card-title">Payment follow-up queue</h2><p className="panel-subtitle">Orders with money still to collect</p></div><span className="panel-total">{orders.filter(order => order.balance > 0).length} open</span></div><div className="risk-list">{orders.filter(order => order.balance > 0).sort((a,b) => b.balance-a.balance).slice(0,5).map(order => <div className="risk-row" key={order.id}><div><strong>{order.customer}</strong><span>{order.orderNumber} · {order.status}</span></div><strong className="maroon">{money(order.balance)}</strong></div>)}{orders.every(order => order.balance === 0) && <p className="empty-note">All orders are fully paid.</p>}</div></div>
+      </div>
+      <p className="overview-disclaimer">Insights are calculated from the orders currently loaded in this workspace. Revenue shown is order value, not verified cash revenue. No real-world business performance is implied.</p>
+    </>}
+  </section>;
+}
+
 export default function App() {
-  const [active, setActive] = useState("new"), [orders, setOrders] = useState([]), [connected, setConnected] = useState(false);
+  const [active, setActive] = useState("dashboard"), [orders, setOrders] = useState([]), [connected, setConnected] = useState(false);
   const [loading, setLoading] = useState(true), [saving, setSaving] = useState(false), [demoLoading, setDemoLoading] = useState(false), [busyId, setBusyId] = useState(null);
   const [toast, setToast] = useState(""), [error, setError] = useState("");
   const timer = useRef(null);
@@ -129,14 +158,6 @@ export default function App() {
     finally { setLoading(false); }
   }
   useEffect(() => { loadOrders(); return () => clearTimeout(timer.current); }, []);
-  async function loadDemo() {
-    setDemoLoading(true); setError("");
-    try {
-      const data = await request("/demo/load", { method: "POST" });
-      setOrders(data.map(fromApi)); setConnected(true); notify("Loaded 24 fictional bakery orders.");
-    } catch (err) { setError(err.message || "Could not load demo data."); }
-    finally { setDemoLoading(false); }
-  }
   async function loadDemo() {
     setDemoLoading(true); setError("");
     try {
@@ -176,6 +197,6 @@ export default function App() {
   }
   return <div className="app-shell"><Sidebar active={active} onSelect={setActive} count={orders.length} connected={connected}/><main className="main">
     {error && <p role="alert" className="api-error">{error}</p>}
-    {loading ? <div className="card">Loading orders from backend...</div> : active === "new" ? <NewOrder onSave={saveOrder} notify={notify} saving={saving}/> : <OrderBook orders={orders} onStatus={updateStatus} onDelete={deleteOrder} onNew={() => setActive("new")} onLoadDemo={loadDemo} demoLoading={demoLoading} busyId={busyId}/>}
+    {loading ? <div className="card">Loading orders from backend...</div> : active === "dashboard" ? <BusinessOverview orders={orders} onLoadDemo={loadDemo} demoLoading={demoLoading} onOpenOrders={() => setActive("book")}/> : active === "new" ? <NewOrder onSave={saveOrder} notify={notify} saving={saving}/> : <OrderBook orders={orders} onStatus={updateStatus} onDelete={deleteOrder} onNew={() => setActive("new")} onLoadDemo={loadDemo} demoLoading={demoLoading} busyId={busyId}/>}
   </main><div className={"toast " + (toast ? "show" : "")}>{toast}</div></div>;
 }
