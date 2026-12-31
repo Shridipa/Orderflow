@@ -69,7 +69,7 @@ function NewOrder({ onSave, notify, saving, orders }) {
   const [dailyCapacity, setDailyCapacity] = useState(30), [leadDays, setLeadDays] = useState(1), [checkedSignature, setCheckedSignature] = useState("");
   const subtotal = items.reduce((sum, item) => sum + Number(item.total || 0), 0), balance = Math.max(0, subtotal - Number(advance || 0));
   const requestedUnits = items.reduce((sum, item) => sum + (Number(item.qty) || 0), 0);
-  const signature = JSON.stringify([delivery, items.map(item => [item.qty,item.name,item.total]), dailyCapacity, leadDays, orders.length]);
+  const signature = JSON.stringify([delivery, items.map(item => [item.qty,item.name,item.total]), dailyCapacity, leadDays, orders.map(order=>[order.id,order.delivery,order.status,order.items.map(item=>item.qty)])]);
   const dateIsExact = /^\\d{4}-\\d{2}-\\d{2}$/.test(delivery) && !Number.isNaN(new Date(delivery+"T12:00:00").getTime());
   const bookedUnits = dateIsExact ? orders.filter(order => order.delivery === delivery && order.status !== "Delivered").reduce((sum,order) => sum + order.items.reduce((n,item)=>n+Number(item.qty||0),0),0) : 0;
   const totalUnits = bookedUnits + requestedUnits;
