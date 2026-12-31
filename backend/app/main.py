@@ -10,7 +10,7 @@ from app.schemas import (
     DashboardSummary, ExtractRequest, ExtractedOrder, OrderCreate, OrderOut, OperationalAlert,
     OrderStatus, PaymentCreate, PaymentStatus, StatusUpdate,
 )
-from app.store import ORDERS, dashboard
+from app.store import ORDERS, dashboard, load_orders, save_orders
 from app.demo_data import build_demo_orders
 
 app = FastAPI(title="OrderFlow AI API", version="0.2.0")
@@ -27,6 +27,12 @@ app.add_middleware(
     allow_headers=["*"],
 )
 router = APIRouter()
+
+
+@app.on_event("startup")
+async def restore_workspace():
+    ORDERS.clear()
+    ORDERS.extend(load_orders())
 
 
 @app.get("/health")
@@ -46,6 +52,7 @@ async def load_demo_workspace():
     if ORDERS:
         raise HTTPException(409, "Demo data can only be loaded into an empty workspace.")
     ORDERS.extend(build_demo_orders())
+    save_orders()
     return ORDERS
 
 
@@ -102,6 +109,7 @@ async def create_order(payload: OrderCreate):
         "raw_message": payload.raw_message,
     }
     ORDERS.insert(0, order)
+    save_orders()
     return order
 
 
@@ -111,6 +119,7 @@ async def update_status(order_id: str, payload: StatusUpdate):
     if not order:
         raise HTTPException(404, "Order not found")
     order["status"] = payload.status
+    save_orders()
     return order
 
 
@@ -120,6 +129,7 @@ async def delete_order(order_id: str):
     if not order:
         raise HTTPException(404, "Order not found")
     ORDERS.remove(order)
+    save_orders()
     return None
 
 
