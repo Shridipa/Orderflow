@@ -15,7 +15,7 @@ def isolate_test_workspace(tmp_path, monkeypatch):
     monkeypatch.setattr(auth, "AUTH_DB", tmp_path / "accounts.db")
     monkeypatch.setattr(main_module, "workspace_path", lambda user_id: tmp_path / "workspaces" / (user_id + ".db"))
     client.headers.clear()
-    account = client.post("/auth/register", json={"email": "owner@example.com", "password": "correct-horse-battery"})
+    account = client.post("/api/v1/auth/register", json={"email": "owner@example.com", "password": "correct-horse-battery"})
     assert account.status_code == 200
     client.headers["Authorization"] = "Bearer " + account.json()["access_token"]
     yield
@@ -298,7 +298,7 @@ def test_accounts_have_isolated_order_workspaces():
     first_order_id = first.json()["id"]
 
     second_client = TestClient(app)
-    second = second_client.post("/auth/register", json={
+    second = second_client.post("/api/v1/auth/register", json={
         "email": "second@example.com", "password": "another-secure-password"
     })
     assert second.status_code == 200
@@ -319,10 +319,10 @@ def test_protected_order_endpoints_reject_missing_authentication():
 
 
 def test_registration_rejects_weak_password_and_duplicate_email():
-    weak = client.post("/auth/register", json={
+    weak = client.post("/api/v1/auth/register", json={
         "email": "weak@example.com", "password": "short"
     })
-    duplicate = client.post("/auth/register", json={
+    duplicate = client.post("/api/v1/auth/register", json={
         "email": "owner@example.com", "password": "another-secure-password"
     })
     assert weak.status_code == 422
