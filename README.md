@@ -1,23 +1,30 @@
-# OrderFlow AI
+# OrderFlow Studio
 
-AI-assisted order management for India's WhatsApp- and Instagram-first small businesses. The MVP turns customer messages into editable orders, tracks fulfilment and payments, and gives owners a simple business overview.
+A lightweight order-intake workspace for small businesses. The Studio frontend follows the white-and-maroon design: paste a customer message, generate a draft order slip, verify the details, and save the order to a local order book.
 
-## Product workflow
-1. Paste a customer message from WhatsApp or Instagram.
-2. Extract customer, product, quantity, price, delivery and customisation details.
-3. Review and correct the extracted fields before saving.
-4. Track order status and outstanding payment.
-5. Review order volume, revenue and pending balances from the dashboard.
+## Current frontend
 
-## Stack
-- Frontend: Next.js 15, React 19, TypeScript, Tailwind CSS, Lucide
-- Backend: FastAPI, Python, Pydantic
-- AI: OpenAI-compatible structured extraction with deterministic fallback
-- Database design: Supabase PostgreSQL with business-scoped RLS policies
+- React 18 + Vite
+- Responsive white-and-maroon Studio interface
+- Message parsing into customer, delivery date, item rows and advance payment
+- Editable order slip with add/remove item controls
+- Live subtotal, advance received and balance calculations
+- Order book with search, status filters, status updates and delete
+- Browser localStorage persistence
 
-## Local setup
+**Prototype limitation:** message extraction is a simple rule-based parser, not an AI model. Orders are stored in the current browser only. They are not yet synchronized with the FastAPI backend or Supabase.
 
-### 1. Backend
+## Run locally
+
+### Frontend
+```bash
+cd frontend
+npm install
+npm run dev
+```
+Open the local Vite URL printed in the terminal (normally http://localhost:5173).
+
+### Backend (optional; separate API foundation)
 ```bash
 cd backend
 python -m venv .venv
@@ -29,27 +36,8 @@ uvicorn app.main:app --reload --port 8000
 ```
 API docs: http://localhost:8000/docs
 
-### 2. Frontend
-```bash
-cd frontend
-npm install
-cp .env.local.example .env.local
-npm run dev
-```
-Open http://localhost:3000.
+## Backend API foundation
 
-### Environment
-Backend `backend/.env`:
-- `FRONTEND_ORIGIN=http://localhost:3000`
-- `OPENAI_API_KEY` (optional; deterministic extraction fallback is used when absent)
-- `OPENAI_BASE_URL` and `OPENAI_MODEL` for an OpenAI-compatible endpoint
-
-Frontend `frontend/.env.local`:
-- `NEXT_PUBLIC_API_BASE_URL=http://localhost:8000/api/v1`
-
-Run `database/schema.sql` in the Supabase SQL editor to create the business, profile, customer, order and payment tables with row-level security policies.
-
-## API
 - `GET /health`
 - `POST /api/v1/ai/extract-order`
 - `GET /api/v1/orders`
@@ -58,8 +46,17 @@ Run `database/schema.sql` in the Supabase SQL editor to create the business, pro
 - `POST /api/v1/orders/{order_id}/payments`
 - `GET /api/v1/dashboard/summary`
 
-## Demo and security notes
-The current backend stores orders in process memory, so data resets when the server restarts. The SQL schema is a foundation; database persistence and Supabase authentication are not yet connected to the API. Configure real authentication, tenant isolation, persistence, privacy controls and operational monitoring before handling real customer information. Extraction output is a draft and must be reviewed by a person before saving. Payment recording is manual; no payment gateway or WhatsApp/Instagram webhook is connected.
+The backend currently stores orders in process memory. The frontend's local prototype is not yet connected to these endpoints. Supabase schema work is a foundation only; database persistence, authentication and tenant isolation are not yet wired into the API.
+
+## Next implementation milestones
+
+1. Connect the Studio frontend to the FastAPI endpoints and replace browser-only storage with API-backed order persistence.
+2. Add full multi-item order support to the backend data model.
+3. Connect Supabase persistence, authentication and business workspaces.
+4. Upgrade the rule-based parser to structured AI extraction with human review.
+5. Add WhatsApp/Instagram webhooks, payment links, notifications and analytics.
+6. Add end-to-end tests, deployment configuration and production security controls.
 
 ## AI attribution
-AI-assisted tools may support planning, implementation, debugging and documentation. AI extraction is a product feature. Users must verify extracted details before saving orders.
+
+AI-assisted tools may support planning, implementation, debugging and documentation. The current Studio message parser is deterministic and rule-based; it does not call an AI model. Users should verify all extracted details before saving an order.
