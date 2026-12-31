@@ -9,3 +9,8 @@ __pycache__/
 !.env.local.example
 *.py[cod]
 .DS_Store
+
+# Local SQLite workspace database
+backend/orderflow.db
+backend/orderflow.db-shm
+backend/orderflow.db-wal
