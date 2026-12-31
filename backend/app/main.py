@@ -31,7 +31,7 @@ router = APIRouter()
 
 
 
-@app.post("/auth/register")
+@router.post("/auth/register")
 async def register(payload: dict):
     email, password = payload.get("email", ""), payload.get("password", "")
     if not isinstance(email, str) or not isinstance(password, str):
@@ -39,7 +39,7 @@ async def register(payload: dict):
     return register_account(email, password)
 
 
-@app.post("/auth/login")
+@router.post("/auth/login")
 async def login(payload: dict):
     email, password = payload.get("email", ""), payload.get("password", "")
     if not isinstance(email, str) or not isinstance(password, str):
@@ -47,7 +47,7 @@ async def login(payload: dict):
     return login_account(email, password)
 
 
-@app.get("/auth/me")
+@router.get("/auth/me")
 async def me(user: dict = Depends(current_user)):
     return user
 
