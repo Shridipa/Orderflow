@@ -48,7 +48,7 @@ async def extract_order(payload: ExtractRequest):
 
 @router.post("/demo/load", response_model=list[OrderOut])
 async def load_demo_workspace():
-    """Load fictional bakery data into an empty in-memory workspace."""
+    """Load fictional bakery data into an empty persistent workspace."""
     if ORDERS:
         raise HTTPException(409, "Demo data can only be loaded into an empty workspace.")
     ORDERS.extend(build_demo_orders())
@@ -149,6 +149,7 @@ async def add_payment(order_id: str, payload: PaymentCreate):
     order["payment_status"] = (
         PaymentStatus.paid if order["outstanding"] == 0 else PaymentStatus.partially_paid
     )
+    save_orders()
     return order
 
 
