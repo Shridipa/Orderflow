@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from fastapi import APIRouter, FastAPI, HTTPException
+from fastapi import APIRouter, Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.ai import extract
@@ -10,7 +10,8 @@ from app.schemas import (
     DashboardSummary, ExtractRequest, ExtractedOrder, OrderCreate, OrderOut, OperationalAlert,
     OrderStatus, PaymentCreate, PaymentStatus, StatusUpdate,
 )
-from app.store import ORDERS, dashboard, load_orders, next_order_number, save_orders
+from app.store import dashboard, load_orders, next_order_number, save_orders, workspace_path
+from app.auth import current_user, login_account, register_account
 from app.demo_data import build_demo_orders
 
 app = FastAPI(title="OrderFlow AI API", version="0.2.0")
@@ -29,10 +30,26 @@ app.add_middleware(
 router = APIRouter()
 
 
-@app.on_event("startup")
-async def restore_workspace():
-    ORDERS.clear()
-    ORDERS.extend(load_orders())
+
+@app.post("/auth/register")
+async def register(payload: dict):
+    email, password = payload.get("email", ""), payload.get("password", "")
+    if not isinstance(email, str) or not isinstance(password, str):
+        raise HTTPException(422, "Email and password are required.")
+    return register_account(email, password)
+
+
+@app.post("/auth/login")
+async def login(payload: dict):
+    email, password = payload.get("email", ""), payload.get("password", "")
+    if not isinstance(email, str) or not isinstance(password, str):
+        raise HTTPException(422, "Email and password are required.")
+    return login_account(email, password)
+
+
+@app.get("/auth/me")
+async def me(user: dict = Depends(current_user)):
+    return user
 
 
 @app.get("/health")
@@ -47,22 +64,26 @@ async def extract_order(payload: ExtractRequest):
 
 
 @router.post("/demo/load", response_model=list[OrderOut])
-async def load_demo_workspace():
-    """Load fictional bakery data into an empty persistent workspace."""
-    if ORDERS:
+async def load_demo_workspace(user: dict = Depends(current_user)):
+    """Load fictional bakery data into this account workspace."""
+    path = workspace_path(user["id"])
+    orders = load_orders(path)
+    if orders:
         raise HTTPException(409, "Demo data can only be loaded into an empty workspace.")
-    ORDERS.extend(build_demo_orders())
-    save_orders()
-    return ORDERS
+    orders.extend(build_demo_orders())
+    save_orders(orders, path)
+    return orders
 
 
 @router.get("/orders", response_model=list[OrderOut])
-async def list_orders():
-    return ORDERS
+async def list_orders(user: dict = Depends(current_user)):
+    return load_orders(workspace_path(user["id"]))
 
 
 @router.post("/orders", response_model=OrderOut, status_code=201)
-async def create_order(payload: OrderCreate):
+async def create_order(payload: OrderCreate, user: dict = Depends(current_user)):
+    path = workspace_path(user["id"])
+    orders = load_orders(path)
     if payload.items:
         items = [
             {"product": item.product, "quantity": item.quantity, "line_total": item.line_total}
@@ -85,7 +106,7 @@ async def create_order(payload: OrderCreate):
     first_item = items[0]
     order = {
         "id": str(uuid4()),
-        "order_number": next_order_number(),
+        "order_number": next_order_number(path),
         "customer_name": payload.customer_name,
         "customer_phone": payload.customer_phone,
         "product": first_item["product"],
@@ -108,34 +129,40 @@ async def create_order(payload: OrderCreate):
         "created_at": datetime.now(timezone.utc),
         "raw_message": payload.raw_message,
     }
-    ORDERS.insert(0, order)
-    save_orders()
+    orders.insert(0, order)
+    save_orders(orders, path)
     return order
 
 
 @router.patch("/orders/{order_id}/status", response_model=OrderOut)
-async def update_status(order_id: str, payload: StatusUpdate):
-    order = next((item for item in ORDERS if item["id"] == order_id), None)
+async def update_status(order_id: str, payload: StatusUpdate, user: dict = Depends(current_user)):
+    path = workspace_path(user["id"])
+    orders = load_orders(path)
+    order = next((item for item in orders if item["id"] == order_id), None)
     if not order:
         raise HTTPException(404, "Order not found")
     order["status"] = payload.status
-    save_orders()
+    save_orders(orders, path)
     return order
 
 
 @router.delete("/orders/{order_id}", status_code=204)
-async def delete_order(order_id: str):
-    order = next((item for item in ORDERS if item["id"] == order_id), None)
+async def delete_order(order_id: str, user: dict = Depends(current_user)):
+    path = workspace_path(user["id"])
+    orders = load_orders(path)
+    order = next((item for item in orders if item["id"] == order_id), None)
     if not order:
         raise HTTPException(404, "Order not found")
-    ORDERS.remove(order)
-    save_orders()
+    orders.remove(order)
+    save_orders(orders, path)
     return None
 
 
 @router.post("/orders/{order_id}/payments", response_model=OrderOut)
-async def add_payment(order_id: str, payload: PaymentCreate):
-    order = next((item for item in ORDERS if item["id"] == order_id), None)
+async def add_payment(order_id: str, payload: PaymentCreate, user: dict = Depends(current_user)):
+    path = workspace_path(user["id"])
+    orders = load_orders(path)
+    order = next((item for item in orders if item["id"] == order_id), None)
     if not order:
         raise HTTPException(404, "Order not found")
     if payload.amount > order["outstanding"]:
@@ -156,11 +183,12 @@ async def add_payment(order_id: str, payload: PaymentCreate):
 
 
 @router.get("/alerts", response_model=list[OperationalAlert])
-async def operational_alerts():
-    """Return actionable payment and delivery alerts derived from current orders."""
+async def operational_alerts(user: dict = Depends(current_user)):
+    """Return alerts for the authenticated account only."""
+    orders = load_orders(workspace_path(user["id"]))
     today = datetime.now(timezone.utc).date()
     alerts = []
-    for order in ORDERS:
+    for order in orders:
         delivery_raw = order.get("delivery_date")
         delivery_day = None
         if delivery_raw:
@@ -201,8 +229,8 @@ async def operational_alerts():
 
 
 @router.get("/dashboard/summary", response_model=DashboardSummary)
-async def summary():
-    return dashboard()
+async def summary(user: dict = Depends(current_user)):
+    return dashboard(load_orders(workspace_path(user["id"])))
 
 
 app.include_router(router, prefix=settings.api_v1_prefix)
