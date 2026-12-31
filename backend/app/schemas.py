@@ -73,6 +73,7 @@ class PaymentCreate(BaseModel):
 
 
 class OrderOut(BaseModel):
+    is_demo: bool = False
     id: str
     order_number: str
     customer_name: str
