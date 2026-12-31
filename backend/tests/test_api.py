@@ -93,3 +93,40 @@ def test_demo_workspace_does_not_overwrite_existing_orders():
     response = client.post("/api/v1/demo/load")
     assert response.status_code == 409
     assert len(ORDERS) == 1
+
+
+
+def test_collect_payment_updates_paid_and_outstanding_balances():
+    ORDERS.clear()
+    created = client.post("/api/v1/orders", json={
+        "customer_name": "Payment Customer",
+        "items": [{"product": "Cake", "quantity": 1, "line_total": "1000"}],
+        "advance_payment": "200"
+    })
+    order_id = created.json()["id"]
+
+    payment = client.post(f"/api/v1/orders/{order_id}/payments", json={"amount": "300"})
+    assert payment.status_code == 200
+    assert payment.json()["amount_paid"] == "500"
+    assert payment.json()["outstanding"] == "500"
+    assert payment.json()["payment_status"] == "partially_paid"
+
+    final_payment = client.post(f"/api/v1/orders/{order_id}/payments", json={"amount": "500"})
+    assert final_payment.status_code == 200
+    assert final_payment.json()["amount_paid"] == "1000"
+    assert final_payment.json()["outstanding"] == "0"
+    assert final_payment.json()["payment_status"] == "paid"
+
+
+def test_payment_cannot_exceed_outstanding_balance():
+    ORDERS.clear()
+    created = client.post("/api/v1/orders", json={
+        "customer_name": "Overpayment Customer",
+        "items": [{"product": "Cake", "quantity": 1, "line_total": "1000"}],
+        "advance_payment": "200"
+    })
+    order_id = created.json()["id"]
+    response = client.post(f"/api/v1/orders/{order_id}/payments", json={"amount": "801"})
+    assert response.status_code == 422
+    assert ORDERS[0]["amount_paid"] == 200
+    assert ORDERS[0]["outstanding"] == 800
