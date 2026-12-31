@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import json
 import os
+import secrets
 import sqlite3
 import time
 from pathlib import Path
@@ -13,10 +14,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 AUTH_DB = DATA_DIR / "accounts.db"
-TOKEN_SECRET = os.getenv("ORDERFLOW_TOKEN_SECRET", "")
-if not TOKEN_SECRET:
-    # Local development fallback. Production must set a long random secret.
-    TOKEN_SECRET = "LOCAL-ONLY-" + str(AUTH_DB.resolve())
+TOKEN_SECRET = os.getenv("ORDERFLOW_TOKEN_SECRET") or secrets.token_urlsafe(48)
 bearer = HTTPBearer(auto_error=False)
 
 
