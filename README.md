@@ -10,7 +10,8 @@ A lightweight order-intake workspace for small businesses. The white-and-maroon 
 - Editable customer, delivery, line items, advance and notes
 - Multi-item orders with live subtotal and balance calculations
 - Order book, search, status filters, backend-backed status updates and delete
-- No seeded/demo orders and no browser localStorage order store: the order book is loaded from the API
+- One-click 24-order fictional bakery demo workspace, loaded through the backend API and visibly labelled as simulated
+- No browser localStorage order store: the order book is loaded from the API
 
 The sample-message chips are illustrative input templates only. They do not create orders unless the user explicitly saves the draft.
 
@@ -44,6 +45,10 @@ VITE_API_BASE_URL=http://localhost:8000/api/v1
 
 API docs: http://localhost:8000/docs
 
+## Demo workspace
+
+Open **Order book** in the Studio and select **Load 24 demo orders** when the workspace is empty. The backend creates 24 fictional bakery orders spanning pending, confirmed, in-progress, ready and delivered states, with a mix of paid, partially paid and unpaid balances. Every generated record is labelled as demo data. The endpoint refuses to load over existing orders, so it cannot silently replace a user's current workspace. The demo dataset lives in the current in-memory backend and is regenerated after a backend restart.
+
 ## API integration
 
 - `GET /api/v1/orders` — load the order book
@@ -54,7 +59,7 @@ API docs: http://localhost:8000/docs
 - `GET /api/v1/dashboard/summary` — backend summary
 - `POST /api/v1/ai/extract-order` — backend extraction endpoint
 
-Order creation, listing, status changes and deletion in the Studio use the live FastAPI API. The UI does not show hard-coded example orders. If the API is unavailable, it shows a connection error rather than falling back to sample data.
+Order creation, listing, status changes and deletion in the Studio use the live FastAPI API. The UI does not show hard-coded example orders. Demo records are created by an explicit backend action and clearly labelled as simulated. If the API is unavailable, it shows a connection error rather than falling back to sample data.
 
 ## Current limitations
 
