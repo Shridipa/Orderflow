@@ -62,6 +62,7 @@ def save_orders(orders: list[dict] | None = None, path: str | Path | None = None
 def next_order_number() -> str:
     """Allocate a durable sequential number that is not reused after deletion."""
     with _connect() as connection:
+        connection.execute("BEGIN IMMEDIATE")
         row = connection.execute(
             "SELECT value FROM counters WHERE name = ?", ("order_number",)
         ).fetchone()
