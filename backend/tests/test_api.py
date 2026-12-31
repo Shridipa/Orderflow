@@ -17,3 +17,19 @@ def test_create_and_list_order():
     assert response.status_code == 201
     assert response.json()["outstanding"] == "1000"
     assert len(client.get("/api/v1/orders").json()) == 1
+
+
+def test_order_status_workflow_and_rejects_invalid_status():
+    ORDERS.clear()
+    payload = {"customer_name":"Status Customer","product":"Cake","unit_price":"500"}
+    created = client.post("/api/v1/orders", json=payload)
+    assert created.status_code == 201
+    order_id = created.json()["id"]
+
+    for status in ["confirmed", "in_progress", "ready", "delivered"]:
+        response = client.patch(f"/api/v1/orders/{order_id}/status", json={"status": status})
+        assert response.status_code == 200
+        assert response.json()["status"] == status
+
+    invalid = client.patch(f"/api/v1/orders/{order_id}/status", json={"status": "shipped"})
+    assert invalid.status_code == 422
