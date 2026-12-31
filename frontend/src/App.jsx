@@ -43,10 +43,18 @@ function unpackCustomisation(value) {
 }
 
 function packCustomisation(notes, customOrder) {
-  const hasDetails = Object.entries(customOrder || {}).some(([key, value]) => key !== "approval" && String(value || "").trim());
+  const hasDetails = Object.entries(customOrder || {}).some(([key, value]) => String(value || "").trim() && (key !== "approval" || value !== "Not requested"));
   const cleanNotes = String(notes || "").trim();
   if (!hasDetails) return cleanNotes || null;
   return cleanNotes + CUSTOM_DNA_MARKER + JSON.stringify(customOrder);
+}
+
+function customOrderSummary(customOrder) {
+  if (!customOrder) return "";
+  return [["Size",customOrder.size],["Flavour",customOrder.flavour],["Filling",customOrder.filling],["Layers",customOrder.layers],["Design",customOrder.design],["Cake message",customOrder.inscription],["Dietary notes",customOrder.dietary],["Reference",customOrder.referenceUrl],["Approval",customOrder.approval]]
+    .filter(([,value]) => String(value || "").trim())
+    .map(([label,value]) => label + ": " + value)
+    .join(" · ");
 }
 
 function fromApi(order) {
@@ -305,12 +313,12 @@ function BakeDayPlan({ orders, onStatus, onViewDetails }) {
       </div>
       <div className="card bake-orders-card"><div className="card-header"><div><h2 className="card-title">Active production run sheet</h2><p className="panel-subtitle">Work still requiring preparation or handoff</p></div><span className="panel-total">{activeOrders.length} active</span></div>
         {activeOrders.length ? <div className="bake-run-list">{activeOrders.map(order=><article className="bake-run-row" key={order.id}>
-          <div className="bake-run-main"><div><strong>{order.orderNumber} · {order.customer}</strong><span>{order.items.map(item=>item.qty+"× "+item.name).join(" · ")}</span>{order.notes && <p className="bake-run-notes">Special instructions: {order.notes}</p>}</div><div className="bake-run-controls"><select className="status-select" value={order.status} onChange={event=>onStatus(order.id,event.target.value)} aria-label={"Update status for "+order.orderNumber}>{STATUSES.filter(status=>status!=="Delivered" || order.status==="Delivered").map(status=><option key={status}>{status}</option>)}</select><button className="text-action" onClick={()=>onViewDetails(order)}>View order</button></div></div>
+          <div className="bake-run-main"><div><strong>{order.orderNumber} · {order.customer}</strong><span>{order.items.map(item=>item.qty+"× "+item.name).join(" · ")}</span>{order.notes && <p className="bake-run-notes">Special instructions: {order.notes}</p>}{order.customOrder && <p className="bake-custom-dna-brief"><strong>Custom cake brief:</strong> {customOrderSummary(order.customOrder)}</p>}</div><div className="bake-run-controls"><select className="status-select" value={order.status} onChange={event=>onStatus(order.id,event.target.value)} aria-label={"Update status for "+order.orderNumber}>{STATUSES.filter(status=>status!=="Delivered" || order.status==="Delivered").map(status=><option key={status}>{status}</option>)}</select><button className="text-action" onClick={()=>onViewDetails(order)}>View order</button></div></div>
         </article>)}</div> : <p className="empty-note">No active production work remains for this date.</p>}
       </div>
       {dayOrders.some(order=>order.status==="Delivered") && <div className="card bake-orders-card bake-completed-card"><div className="card-header"><div><h2 className="card-title">Completed deliveries</h2><p className="panel-subtitle">Delivered orders retained for reference — no further baking required</p></div><span className="panel-total">{dayOrders.filter(order=>order.status==="Delivered").length} delivered</span></div>
         <div className="bake-run-list">{dayOrders.filter(order=>order.status==="Delivered").map(order=><article className="bake-run-row bake-run-completed" key={order.id}>
-          <div className="bake-run-main"><div><strong>{order.orderNumber} · {order.customer}</strong><span>{order.items.map(item=>item.qty+"× "+item.name).join(" · ")}</span>{order.notes && <p className="bake-run-notes">Special instructions: {order.notes}</p>}</div><div className="bake-run-controls"><span className="details-status status-delivered">Delivered</span><button className="text-action" onClick={()=>onViewDetails(order)}>View order</button></div></div>
+          <div className="bake-run-main"><div><strong>{order.orderNumber} · {order.customer}</strong><span>{order.items.map(item=>item.qty+"× "+item.name).join(" · ")}</span>{order.notes && <p className="bake-run-notes">Special instructions: {order.notes}</p>}{order.customOrder && <p className="bake-custom-dna-brief"><strong>Custom cake brief:</strong> {customOrderSummary(order.customOrder)}</p>}</div><div className="bake-run-controls"><span className="details-status status-delivered">Delivered</span><button className="text-action" onClick={()=>onViewDetails(order)}>View order</button></div></div>
         </article>)}</div>
       </div>}
     </>}
