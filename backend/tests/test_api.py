@@ -73,3 +73,23 @@ def test_rejects_advance_greater_than_order_total():
         "advance_payment": "600"
     })
     assert response.status_code == 422
+
+
+def test_demo_workspace_loads_24_labelled_fictional_orders():
+    ORDERS.clear()
+    response = client.post("/api/v1/demo/load")
+    assert response.status_code == 200
+    orders = response.json()
+    assert len(orders) == 24
+    assert all(order["is_demo"] is True for order in orders)
+    assert len({order["order_number"] for order in orders}) == 24
+    assert {order["status"] for order in orders} == {"pending", "confirmed", "in_progress", "ready", "delivered"}
+    assert all(float(order["total"]) >= float(order["amount_paid"]) for order in orders)
+
+
+def test_demo_workspace_does_not_overwrite_existing_orders():
+    ORDERS.clear()
+    client.post("/api/v1/orders", json={"customer_name": "Existing", "product": "Cake", "unit_price": "500"})
+    response = client.post("/api/v1/demo/load")
+    assert response.status_code == 409
+    assert len(ORDERS) == 1
