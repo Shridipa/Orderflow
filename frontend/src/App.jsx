@@ -58,6 +58,7 @@ function Sidebar({ active, onSelect, count, connected }) {
       <button className={"nav-btn " + (active === "dashboard" ? "active" : "")} onClick={() => onSelect("dashboard")}>Business overview</button>
       <button className={"nav-btn " + (active === "new" ? "active" : "")} onClick={() => onSelect("new")}>New order</button>
       <button className={"nav-btn " + (active === "book" ? "active" : "")} onClick={() => onSelect("book")}><span>Order book</span><span className="nav-count">{count}</span></button>
+      <button className={"nav-btn " + (active === "plan" ? "active" : "")} onClick={() => onSelect("plan")}>Bake-day plan</button>
     </nav>
     <div className="sidebar-footer"><strong>{connected ? "Live API connected" : "API connection unavailable"}</strong>{connected ? "Orders and balances are loaded from the OrderFlow backend." : "The order book is unavailable until the backend connection is restored."}</div>
   </aside>;
@@ -178,6 +179,59 @@ function BusinessOverview({ orders, onLoadDemo, demoLoading, onOpenOrders }) {
   </section>;
 }
 
+function BakeDayPlan({ orders, onStatus, onViewDetails }) {
+  const today = new Date();
+  const localDate = [today.getFullYear(), String(today.getMonth()+1).padStart(2,"0"), String(today.getDate()).padStart(2,"0")].join("-");
+  const [selectedDate, setSelectedDate] = useState(localDate);
+  const dayOrders = orders.filter(order => order.delivery === selectedDate).sort((a,b) => {
+    const rank = { "In Progress": 0, "Confirmed": 1, "Pending": 2, "Ready": 3, "Delivered": 4 };
+    return rank[a.status] - rank[b.status] || a.orderNumber.localeCompare(b.orderNumber);
+  });
+  const activeOrders = dayOrders.filter(order => order.status !== "Delivered");
+  const productionItems = activeOrders.reduce((map, order) => {
+    order.items.forEach(item => {
+      const key = item.name.trim().toLowerCase();
+      if (!map[key]) map[key] = { name: item.name, quantity: 0, orders: 0 };
+      map[key].quantity += Number(item.qty || 0);
+      map[key].orders += 1;
+    });
+    return map;
+  }, {});
+  const groupedItems = Object.values(productionItems).sort((a,b) => b.quantity-a.quantity);
+  const notStarted = dayOrders.filter(order => ["Pending","Confirmed"].includes(order.status));
+  const ready = dayOrders.filter(order => order.status === "Ready");
+  const outstanding = dayOrders.reduce((sum,order) => sum + order.balance,0);
+  const attention = dayOrders.filter(order => order.status !== "Delivered" && (order.balance > 0 || ["Pending","Confirmed"].includes(order.status)));
+  const prettyDate = selectedDate ? new Date(selectedDate+"T12:00:00").toLocaleDateString("en-IN",{weekday:"long",day:"numeric",month:"long",year:"numeric"}) : "Select a date";
+  return <section className="bake-plan-page">
+    <div className="page-header"><div><span className="eyebrow">Production desk · Daily operations</span><h1 className="page-title">Bake-day plan</h1><p className="page-subtitle">One clear production brief for the orders due on a chosen day.</p></div><div className="bake-plan-actions"><label className="bake-date-label" htmlFor="bake-date">Production date</label><input id="bake-date" type="date" value={selectedDate} onChange={event=>setSelectedDate(event.target.value)}/><button className="btn btn-secondary" onClick={()=>window.print()}>Print daily brief</button></div></div>
+    {orders.some(order=>order.isDemo) && <div className="demo-banner"><strong>SIMULATED PRODUCTION DATA</strong><span>This plan is generated from fictional demo orders and is not a real bakery production instruction.</span></div>}
+    <div className="bake-plan-date-heading"><div><span className="eyebrow">Daily production brief</span><h2>{prettyDate}</h2></div><span className="bake-plan-count">{dayOrders.length} scheduled orders</span></div>
+    <div className="stats-grid bake-plan-stats">
+      <div className="stat-card"><div className="stat-label">Orders to prepare</div><div className="stat-value">{activeOrders.length}</div><div className="stat-foot">Excludes delivered orders</div></div>
+      <div className="stat-card"><div className="stat-label">Different products</div><div className="stat-value">{groupedItems.length}</div><div className="stat-foot">Consolidated production list</div></div>
+      <div className="stat-card"><div className="stat-label">Ready for handoff</div><div className="stat-value emerald">{ready.length}</div><div className="stat-foot">Marked ready in the order book</div></div>
+      <div className="stat-card"><div className="stat-label">Balance to collect</div><div className="stat-value maroon">{money(outstanding)}</div><div className="stat-foot">Across all orders due this day</div></div>
+    </div>
+    {dayOrders.length===0 ? <div className="card bake-empty"><h2>No orders scheduled for this date</h2><p>Choose another date or create an order with this delivery date. Only exact calendar dates are included in the production brief.</p></div> : <>
+      <div className="overview-grid bake-plan-grid">
+        <div className="card"><div className="card-header"><div><h2 className="card-title">Consolidated bake list</h2><p className="panel-subtitle">Total quantities to prepare, grouped by product</p></div><span className="panel-total">{groupedItems.reduce((sum,item)=>sum+item.quantity,0)} units</span></div>
+          {groupedItems.length ? <div className="bake-product-list">{groupedItems.map(item=><div className="bake-product-row" key={item.name.toLowerCase()}><div><strong>{item.name}</strong><span>Across {item.orders} order line(s)</span></div><strong>{item.quantity}×</strong></div>)}</div> : <p className="empty-note">All scheduled orders have been delivered.</p>}
+        </div>
+        <div className="card"><div className="card-header"><div><h2 className="card-title">Needs attention</h2><p className="panel-subtitle">Orders that may need a check before handoff</p></div><span className="panel-total">{attention.length} flagged</span></div>
+          {attention.length ? <div className="bake-attention-list">{attention.map(order=><div className="bake-attention-row" key={order.id}><div><strong>{order.orderNumber} · {order.customer}</strong><span>{["Pending","Confirmed"].includes(order.status) ? "Production not marked as started" : "Payment balance remains"}</span></div><strong className={order.balance>0?"maroon":""}>{order.balance>0?money(order.balance):order.status}</strong></div>)}</div> : <p className="empty-note">No open production or payment flags for this date.</p>}
+        </div>
+      </div>
+      <div className="card bake-orders-card"><div className="card-header"><div><h2 className="card-title">Order-by-order run sheet</h2><p className="panel-subtitle">Keep each customer's specifications attached to the work</p></div><span className="panel-total">{dayOrders.length} orders</span></div>
+        <div className="bake-run-list">{dayOrders.map(order=><article className="bake-run-row" key={order.id}>
+          <div className="bake-run-main"><div><strong>{order.orderNumber} · {order.customer}</strong><span>{order.items.map(item=>item.qty+"× "+item.name).join(" · ")}</span>{order.notes && <p className="bake-run-notes">Special instructions: {order.notes}</p>}</div><div className="bake-run-controls"><select className="status-select" value={order.status} onChange={event=>onStatus(order.id,event.target.value)} aria-label={"Update status for "+order.orderNumber}>{STATUSES.map(status=><option key={status}>{status}</option>)}</select><button className="text-action" onClick={()=>onViewDetails(order)}>View order</button></div></div>
+        </article>)}</div>
+      </div>
+    </>}
+    <p className="overview-disclaimer">This is an operational checklist derived from saved order dates, item quantities, statuses and notes. It does not estimate kitchen capacity, ingredient availability or food safety; verify those separately.</p>
+  </section>;
+}
+
 export default function App() {
   const [active, setActive] = useState("dashboard"), [orders, setOrders] = useState([]), [connected, setConnected] = useState(false);
   const [loading, setLoading] = useState(true), [saving, setSaving] = useState(false), [demoLoading, setDemoLoading] = useState(false), [busyId, setBusyId] = useState(null);
@@ -250,7 +304,7 @@ export default function App() {
   }
   return <div className="app-shell"><Sidebar active={active} onSelect={setActive} count={orders.length} connected={connected}/><main className="main">
     {error && <p role="alert" className="api-error">{error}</p>}
-    {loading ? <div className="card">Loading orders from backend...</div> : active === "dashboard" ? <BusinessOverview orders={orders} onLoadDemo={loadDemo} demoLoading={demoLoading} onOpenOrders={() => setActive("book")}/> : active === "new" ? <NewOrder onSave={saveOrder} notify={notify} saving={saving}/> : <OrderBook orders={orders} onStatus={updateStatus} onDelete={deleteOrder} onNew={() => setActive("new")} onLoadDemo={loadDemo} demoLoading={demoLoading} busyId={busyId} onCollectPayment={collectPayment} onViewDetails={setDetailsOrder}/>}
+    {loading ? <div className="card">Loading orders from backend...</div> : active === "dashboard" ? <BusinessOverview orders={orders} onLoadDemo={loadDemo} demoLoading={demoLoading} onOpenOrders={() => setActive("book")}/> : active === "new" ? <NewOrder onSave={saveOrder} notify={notify} saving={saving}/> : active === "plan" ? <BakeDayPlan orders={orders} onStatus={updateStatus} onViewDetails={setDetailsOrder}/> : <OrderBook orders={orders} onStatus={updateStatus} onDelete={deleteOrder} onNew={() => setActive("new")} onLoadDemo={loadDemo} demoLoading={demoLoading} busyId={busyId} onCollectPayment={collectPayment} onViewDetails={setDetailsOrder}/>}
   </main>
     {detailsOrder && <OrderDetailsModal order={orders.find(order => order.id === detailsOrder.id) || detailsOrder} onClose={() => setDetailsOrder(null)} onCollectPayment={collectPayment}/>}
     {paymentOrder && <div className="modal-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget && !busyId) setPaymentOrder(null); }}>

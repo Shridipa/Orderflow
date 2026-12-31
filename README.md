@@ -71,3 +71,8 @@ Order creation, listing, status changes and deletion in the Studio use the live 
 ## AI attribution
 
 The current Studio message parser is deterministic and rule-based; it does not call an AI model. Users should verify all extracted details before saving an order.
+
+
+## Bake-day plan
+
+The Bake-day plan creates a date-specific production brief from saved orders. It consolidates quantities by product, keeps each order's customisation notes visible, highlights orders not yet marked as in production and unpaid balances, and supports printing a daily run sheet. It is a transparent operational checklist, not a capacity forecast or ingredient-availability guarantee. Only orders with an exact calendar delivery date are included.
