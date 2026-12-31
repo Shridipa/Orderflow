@@ -49,6 +49,12 @@ API docs: http://localhost:8000/docs
 
 Open **Order book** in the Studio and select **Load 24 demo orders** when the workspace is empty. The backend creates 24 fictional bakery orders spanning pending, confirmed, in-progress, ready and delivered states, with a mix of paid, partially paid and unpaid balances. Every generated record is labelled as demo data. The endpoint refuses to load over existing orders, so it cannot silently replace a user's current workspace. The backend persists order records in a local SQLite database. The demo endpoint only seeds an empty workspace; it does not silently replace existing orders. Generated `OF-` order numbers advance beyond the highest existing `OF-` number, so deleting an order does not cause that number to be reused.
 
+## Accounts and private workspaces
+
+Create an account from the Studio sign-in screen using an email address and a password of at least 10 characters. Each account receives a separate private workspace. Sign in on later visits with the same credentials. Sign out from the Studio sidebar. Order listing, creation, status changes, payments, alerts, dashboard summaries and demo-data loading require a valid bearer token. Account registration and sign-in endpoints are public.
+
+For deployment, configure `ORDERFLOW_TOKEN_SECRET` with a cryptographically random secret of at least 32 bytes and serve the app only over HTTPS. Account databases are stored under `backend/data/` and must be placed on durable private storage with restricted filesystem access and backups. Do not commit these files.
+
 ## API integration
 
 - `GET /api/v1/orders` — load the order book
@@ -65,7 +71,10 @@ Order creation, listing, status changes and deletion in the Studio use the live 
 
 - SQLite persistence is local to the backend instance; production hosting needs a durable database volume or managed database, backups and operational monitoring.
 - The Studio's message-to-draft parser is deterministic and rule-based, not an LLM. The sample chips are example customer messages; verify every extracted field.
-- Authentication, business workspaces and tenant isolation are not implemented. Do not expose this API publicly or use it for multiple businesses until these controls are implemented.
+- Account registration and sign-in use PBKDF2-HMAC-SHA256 password hashing and signed 12-hour bearer tokens. Order APIs require authentication. Each account's orders and order-number counter are stored in a separate SQLite workspace database. This is an initial single-owner-per-workspace model; team invitations, roles, password reset, email verification, rate limiting and account recovery are not implemented.
+- Set `ORDERFLOW_TOKEN_SECRET` to a long random secret in every deployed environment. Without it, a random process-local secret is generated and all sessions become invalid after backend restart. Use HTTPS in deployment; bearer tokens are stored in browser localStorage in this MVP.
+- Existing records in the legacy `backend/orderflow.db` are not automatically assigned to a new account. Back up and explicitly migrate any records you need before switching to account workspaces. The old database is left untouched.
+- This initial tenant model has not had an independent security audit. Do not expose it publicly or store real customer data until deployment hardening, rate limiting, backups and security review are complete.
 - Dashboard order value is the value of saved orders, not verified cash revenue or profit. No profit estimate is shown because ingredient, labour, overhead and waste costs are not yet modelled.
 
 ## AI attribution
