@@ -76,3 +76,15 @@ The current Studio message parser is deterministic and rule-based; it does not c
 ## Bake-day plan
 
 The Bake-day plan creates a date-specific production brief from saved orders. It consolidates quantities by product, keeps each order's customisation notes visible, highlights orders not yet marked as in production and unpaid balances, and supports printing a daily run sheet. It is a transparent operational checklist, not a capacity forecast or ingredient-availability guarantee. Only orders with an exact calendar delivery date are included.
+
+## Promise Guard
+
+The New order intake screen includes a configurable Promise Guard estimate before saving an order:
+
+- Compares requested item quantities with active orders already booked for the exact delivery date.
+- Lets the operator set a daily item-unit capacity and minimum preparation lead time.
+- Labels a date feasible, risky (inside lead time or above 80% capacity), or unavailable (over capacity).
+- Suggests up to three later dates within a 21-day search window that fit the configured unit capacity and lead time.
+- Requires an assessment of the current draft before saving; risky dates require an explicit operator override, while over-capacity dates are blocked until the date or settings change.
+
+The estimate treats each item quantity as one unit. It is not a validated production-capacity model: it does not account for product complexity, staff, shifts, equipment, ingredient inventory, holidays or food safety. Capacity and lead-time settings are operator-entered for the current intake session and are not yet persisted as bakery-wide settings. A feasible result is guidance, not a guarantee that an order can be fulfilled.

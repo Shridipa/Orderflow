@@ -64,9 +64,30 @@ function Sidebar({ active, onSelect, count, connected }) {
   </aside>;
 }
 
-function NewOrder({ onSave, notify, saving }) {
+function NewOrder({ onSave, notify, saving, orders }) {
   const [message, setMessage] = useState(""), [customer, setCustomer] = useState(""), [delivery, setDelivery] = useState(""), [advance, setAdvance] = useState(0), [notes, setNotes] = useState(""), [items, setItems] = useState([emptyItem()]);
+  const [dailyCapacity, setDailyCapacity] = useState(30), [leadDays, setLeadDays] = useState(1), [checkedSignature, setCheckedSignature] = useState("");
   const subtotal = items.reduce((sum, item) => sum + Number(item.total || 0), 0), balance = Math.max(0, subtotal - Number(advance || 0));
+  const requestedUnits = items.reduce((sum, item) => sum + (Number(item.qty) || 0), 0);
+  const signature = JSON.stringify([delivery, items.map(item => [item.qty,item.name,item.total]), dailyCapacity, leadDays, orders.map(order=>[order.id,order.delivery,order.status,order.items.map(item=>item.qty)])]);
+  const dateIsExact = /^\d{4}-\d{2}-\d{2}$/.test(delivery) && (()=>{const parsed=new Date(delivery+"T12:00:00");return !Number.isNaN(parsed.getTime()) && [parsed.getFullYear(),String(parsed.getMonth()+1).padStart(2,"0"),String(parsed.getDate()).padStart(2,"0")].join("-")===delivery;})();
+  const bookedUnits = dateIsExact ? orders.filter(order => order.delivery === delivery && order.status !== "Delivered").reduce((sum,order) => sum + order.items.reduce((n,item)=>n+Number(item.qty||0),0),0) : 0;
+  const totalUnits = bookedUnits + requestedUnits;
+  const today = new Date(); today.setHours(0,0,0,0);
+  const requestedDay = dateIsExact ? new Date(delivery+"T12:00:00") : null;
+  const earliestDay = new Date(today); earliestDay.setDate(earliestDay.getDate()+Number(leadDays||0));
+  const capacityValid = Number.isInteger(Number(dailyCapacity)) && Number(dailyCapacity)>0 && Number.isInteger(Number(leadDays)) && Number(leadDays)>=0;
+  const guardStatus = !dateIsExact || !capacityValid || requestedUnits<1 ? "incomplete" : totalUnits>Number(dailyCapacity) ? "unavailable" : requestedDay<earliestDay || totalUnits>Number(dailyCapacity)*0.8 ? "risk" : "feasible";
+  const alternatives = [];
+  if (dateIsExact && capacityValid && requestedUnits>0) {
+    for(let offset=1;offset<=21 && alternatives.length<3;offset++){
+      const candidate=new Date(requestedDay); candidate.setDate(candidate.getDate()+offset);
+      const key=[candidate.getFullYear(),String(candidate.getMonth()+1).padStart(2,"0"),String(candidate.getDate()).padStart(2,"0")].join("-");
+      const booked=orders.filter(order=>order.delivery===key && order.status!=="Delivered").reduce((sum,order)=>sum+order.items.reduce((n,item)=>n+Number(item.qty||0),0),0);
+      if(booked+requestedUnits<=Number(dailyCapacity) && candidate>=earliestDay) alternatives.push({date:key,units:booked+requestedUnits});
+    }
+  }
+  function checkPromise(){ if(guardStatus==="incomplete") return notify("Enter an exact delivery date, valid capacity, lead time and at least one item quantity."); setCheckedSignature(signature); notify(guardStatus==="feasible"?"Promise Guard: date appears feasible under your settings.":guardStatus==="risk"?"Promise Guard: review the workload and lead-time warning.":"Promise Guard: this date exceeds configured daily capacity."); }
   function extract(value) {
     const parsed = parseMessage(value); setCustomer(parsed.customer); setDelivery(parsed.delivery); setAdvance(parsed.advance); setItems(parsed.items.length ? parsed.items : [emptyItem()]);
     notify("Draft parsed from your message — verify every field before saving.");
@@ -78,6 +99,9 @@ function NewOrder({ onSave, notify, saving }) {
     const valid = items.filter(x => x.name.trim()).map(x => ({ qty: Number(x.qty), name: x.name.trim(), total: Number(x.total) }));
     if (!valid.length || valid.some(x => !Number.isInteger(x.qty) || x.qty < 1 || !Number.isFinite(x.total) || x.total < 0)) return notify("Enter a valid quantity, item name and line total for every item.");
     if (Number(advance) < 0 || Number(advance) > subtotal) return notify("Advance must be between ₹0 and the order total.");
+    if(checkedSignature!==signature) return notify("Run Promise Guard for the current draft before saving.");
+    if(guardStatus==="unavailable") return notify("This date exceeds configured capacity. Choose an alternative date or adjust the capacity settings.");
+    if(guardStatus==="risk" && !window.confirm("Promise Guard flagged this date as risky. Have you checked the workload and lead time? Save this order anyway?")) return;
     const result = await onSave({ customer: customer.trim(), delivery: delivery.trim(), items: valid, advance: Number(advance || 0), notes: notes.trim(), rawMessage: message });
     if (result) clear();
   }
@@ -91,7 +115,7 @@ function NewOrder({ onSave, notify, saving }) {
         <p className="hint-text">Rule-based draft parser. It only reads the message you provide; verify all extracted fields before saving.</p>
       </div>
       <div className="card card-slip"><div className="card-header"><h2 className="card-title">Order slip</h2><span className="draft-tag">DRAFT</span></div>
-        <div className="form-row-2"><div><label htmlFor="customer">Customer</label><input id="customer" value={customer} onChange={e => setCustomer(e.target.value)} placeholder="e.g. Priya Sharma"/></div><div><label htmlFor="delivery">Delivery date</label><input id="delivery" value={delivery} onChange={e => setDelivery(e.target.value)} placeholder="e.g. Friday, 2 Jan"/></div></div>
+        <div className="form-row-2"><div><label htmlFor="customer">Customer</label><input id="customer" value={customer} onChange={e => setCustomer(e.target.value)} placeholder="e.g. Priya Sharma"/></div><div><label htmlFor="delivery">Delivery date</label><input id="delivery" type="date" value={delivery} onChange={e => {setDelivery(e.target.value);setCheckedSignature("");}}/></div></div>
         <div className="form-group"><label>Quantity, item, line total (₹)</label><div className="items-header"><span>Qty</span><span>Item</span><span>Total (₹)</span><span/></div>
           {items.map(row => <div className="item-row" key={row.id}><input type="number" min="1" placeholder="Qty" value={row.qty} className={row.dashed ? "dashed" : ""} onChange={e => updateItem(row.id, "qty", e.target.value)}/><input placeholder="Item name" value={row.name} className={row.dashed ? "dashed" : ""} onChange={e => updateItem(row.id, "name", e.target.value)}/><input type="number" min="0" placeholder="₹ Total" value={row.total} className={row.dashed ? "dashed" : ""} onChange={e => updateItem(row.id, "total", e.target.value)}/><button className="icon-btn" aria-label="Remove item" onClick={() => setItems(old => { const next = old.filter(x => x.id !== row.id); return next.length ? next : [emptyItem()]; })}>×</button></div>)}
           <button className="btn btn-secondary btn-sm" onClick={() => setItems(old => [...old, emptyItem()])}>+ Add item</button>
@@ -100,6 +124,20 @@ function NewOrder({ onSave, notify, saving }) {
         <div className="totals-box"><div className="total-line"><span>Order subtotal</span><span>{money(subtotal)}</span></div><div className="total-line"><span>Advance received</span><span>{money(advance)}</span></div><div className="total-line balance"><span>Balance to collect</span><span>{money(balance)}</span></div></div>
         <button className="btn btn-primary full-width" disabled={saving} onClick={save}>{saving ? "Saving..." : "Save order"}</button>
       </div>
+    </div>
+    <div className="card promise-guard-card">
+      <div className="card-header"><div><span className="eyebrow">Capacity-aware intake</span><h2 className="card-title">Promise Guard</h2><p className="panel-subtitle">Check the requested delivery date against existing bookings and your configured daily unit capacity.</p></div><span className="draft-tag">ESTIMATE</span></div>
+      <div className="promise-settings">
+        <div><label htmlFor="promise-capacity">Daily capacity (item units)</label><input id="promise-capacity" type="number" min="1" step="1" value={dailyCapacity} onChange={e=>{setDailyCapacity(e.target.value);setCheckedSignature("");}}/><small>Set a realistic total quantity your team can prepare per day.</small></div>
+        <div><label htmlFor="promise-lead">Minimum preparation lead time (days)</label><input id="promise-lead" type="number" min="0" step="1" value={leadDays} onChange={e=>{setLeadDays(e.target.value);setCheckedSignature("");}}/><small>Orders requested sooner will be flagged as risky.</small></div>
+      </div>
+      <div className="promise-summary">
+        <div><span>Existing booked units</span><strong>{bookedUnits}</strong></div><div><span>This order</span><strong>{requestedUnits}</strong></div><div><span>Estimated total</span><strong>{totalUnits} / {Number(dailyCapacity)||0}</strong></div>
+      </div>
+      {guardStatus==="feasible" ? <p className="promise-result feasible"><strong>Feasible under current settings</strong> — workload fits capacity and the minimum lead time.</p> : guardStatus==="risk" ? <p className="promise-result risk"><strong>Review before promising</strong> — the date is inside your lead-time window or uses more than 80% of configured capacity.</p> : guardStatus==="unavailable" ? <p className="promise-result unavailable"><strong>Capacity exceeded</strong> — this order plus existing bookings is above the configured daily limit.</p> : <p className="promise-result">Enter an exact delivery date and valid item quantities to assess this promise.</p>}
+      {alternatives.length>0 && <div className="promise-alternatives"><strong>Potential alternative dates</strong><div>{alternatives.map(option=><button type="button" className="filter-pill" key={option.date} onClick={()=>{setDelivery(option.date);setCheckedSignature("");}}>{new Date(option.date+"T12:00:00").toLocaleDateString("en-IN",{day:"numeric",month:"short"})} · {option.units}/{dailyCapacity} units</button>)}</div></div>}
+      <div className="promise-actions"><button type="button" className="btn btn-secondary" onClick={checkPromise}>Check delivery promise</button><span>{checkedSignature===signature?"Assessment checked for current draft":"Check again after changing order details"}</span></div>
+      <p className="hint-text">This is a planning estimate based on total item quantities, exact-date bookings and settings you enter. It does not model product complexity, staff shifts, equipment, ingredient stock, holidays or food safety. Verify those before confirming an order.</p>
     </div>
   </section>;
 }
@@ -309,7 +347,7 @@ export default function App() {
   }
   return <div className="app-shell"><Sidebar active={active} onSelect={setActive} count={orders.length} connected={connected}/><main className="main">
     {error && <p role="alert" className="api-error">{error}</p>}
-    {loading ? <div className="card">Loading orders from backend...</div> : active === "dashboard" ? <BusinessOverview orders={orders} onLoadDemo={loadDemo} demoLoading={demoLoading} onOpenOrders={() => setActive("book")}/> : active === "new" ? <NewOrder onSave={saveOrder} notify={notify} saving={saving}/> : active === "plan" ? <BakeDayPlan orders={orders} onStatus={updateStatus} onViewDetails={setDetailsOrder}/> : <OrderBook orders={orders} onStatus={updateStatus} onDelete={deleteOrder} onNew={() => setActive("new")} onLoadDemo={loadDemo} demoLoading={demoLoading} busyId={busyId} onCollectPayment={collectPayment} onViewDetails={setDetailsOrder}/>}
+    {loading ? <div className="card">Loading orders from backend...</div> : active === "dashboard" ? <BusinessOverview orders={orders} onLoadDemo={loadDemo} demoLoading={demoLoading} onOpenOrders={() => setActive("book")}/> : active === "new" ? <NewOrder onSave={saveOrder} notify={notify} saving={saving} orders={orders}/> : active === "plan" ? <BakeDayPlan orders={orders} onStatus={updateStatus} onViewDetails={setDetailsOrder}/> : <OrderBook orders={orders} onStatus={updateStatus} onDelete={deleteOrder} onNew={() => setActive("new")} onLoadDemo={loadDemo} demoLoading={demoLoading} busyId={busyId} onCollectPayment={collectPayment} onViewDetails={setDetailsOrder}/>}
   </main>
     {detailsOrder && <OrderDetailsModal order={orders.find(order => order.id === detailsOrder.id) || detailsOrder} onClose={() => setDetailsOrder(null)} onCollectPayment={collectPayment}/>}
     {paymentOrder && <div className="modal-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget && !busyId) setPaymentOrder(null); }}>
