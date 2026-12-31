@@ -33,7 +33,7 @@ function fromApi(order) {
     delivery: order.delivery_date || "Not specified",
     items: (order.items || []).map((item, index) => ({ id: order.id + "-" + index, qty: item.quantity, name: item.product, total: Number(item.line_total) })),
     advance: Number(order.amount_paid), total: Number(order.total), balance: Number(order.outstanding),
-    notes: order.customisation || "", status: STATUS_FROM_API[order.status] || "Pending", isDemo: Boolean(order.is_demo)
+    notes: order.customisation || "", status: STATUS_FROM_API[order.status] || "Pending", isDemo: Boolean(order.is_demo), isDemo: Boolean(order.is_demo)
   };
 }
 
@@ -108,6 +108,7 @@ function OrderBook({ orders, onStatus, onDelete, onNew, onLoadDemo, demoLoading,
   const statusClass = s => s === "In Progress" ? "status-progress" : s === "Ready" ? "status-ready" : s === "Delivered" ? "status-delivered" : "status-pending";
   return <section><div className="page-header"><div><span className="eyebrow">Ledger</span><h1 className="page-title">Order book</h1><p className="page-subtitle">Track active deliveries, advances received, and balances remaining.</p></div><button className="btn btn-primary" onClick={onNew}>+ New order</button></div>
     {orders.some(order => order.isDemo) && <div className="demo-banner"><strong>SIMULATED DEMO WORKSPACE</strong><span>These 24 fictional bakery orders are sample data, not real customer transactions.</span></div>}
+    {orders.some(order => order.isDemo) && <div className="demo-banner"><strong>SIMULATED DEMO WORKSPACE</strong><span>These 24 fictional bakery orders are sample data, not real customer transactions.</span></div>}
     <div className="stats-grid"><div className="stat-card"><div className="stat-label">Total orders</div><div className="stat-value">{orders.length}</div></div><div className="stat-card"><div className="stat-label">Order value</div><div className="stat-value">{money(totals.revenue)}</div></div><div className="stat-card"><div className="stat-label">Advance collected</div><div className="stat-value emerald">{money(totals.collected)}</div></div><div className="stat-card"><div className="stat-label">Balance pending</div><div className="stat-value maroon">{money(totals.pending)}</div></div></div>
     <div className="card"><div className="toolbar"><div className="filter-pills">{["All", ...STATUSES].map(s => <button key={s} className={"filter-pill " + (filter === s ? "active" : "")} onClick={() => setFilter(s)}>{s}</button>)}</div><input className="search-input" value={search} onChange={e => setSearch(e.target.value)} placeholder="Search customer or item..."/></div>
       <div className="table-wrap"><table><thead><tr><th>Customer</th><th>Items</th><th>Delivery</th><th>Total</th><th>Balance</th><th>Status</th><th/></tr></thead><tbody>{filtered.length === 0 ? <tr><td colSpan="7" className="empty-row">{orders.length === 0 ? <><strong>No orders in this workspace yet.</strong><p>Load a fictional bakery dataset to explore the full order workflow.</p><button className="btn btn-primary btn-sm" disabled={demoLoading} onClick={onLoadDemo}>{demoLoading ? "Loading demo data..." : "Load 24 demo orders"}</button></> : "No orders match this view."}</td></tr> : filtered.map(o => <tr key={o.id}><td className="customer-cell"><strong>{o.customer}</strong><span>{o.orderNumber}{o.isDemo ? " · DEMO" : ""}{o.notes ? " · " + o.notes : ""}</span></td><td className="items-cell">{o.items.map(i => i.qty + "× " + i.name).join(", ")}</td><td>{o.delivery || "Not specified"}</td><td className="bold-cell">{money(o.total)}</td><td className={"bold-cell " + (o.balance > 0 ? "maroon" : "emerald")}>{o.balance > 0 ? money(o.balance) : "Paid"}</td><td><select className={"status-select " + statusClass(o.status)} value={o.status} disabled={busyId === o.id} onChange={e => onStatus(o.id, e.target.value)}>{STATUSES.map(s => <option key={s}>{s}</option>)}</select></td><td><button className="icon-btn" aria-label={"Delete order " + o.orderNumber} disabled={busyId === o.id} onClick={() => onDelete(o.id)}>×</button></td></tr>)}</tbody></table></div>
@@ -128,6 +129,14 @@ export default function App() {
     finally { setLoading(false); }
   }
   useEffect(() => { loadOrders(); return () => clearTimeout(timer.current); }, []);
+  async function loadDemo() {
+    setDemoLoading(true); setError("");
+    try {
+      const data = await request("/demo/load", { method: "POST" });
+      setOrders(data.map(fromApi)); setConnected(true); notify("Loaded 24 fictional bakery orders.");
+    } catch (err) { setError(err.message || "Could not load demo data."); }
+    finally { setDemoLoading(false); }
+  }
   async function loadDemo() {
     setDemoLoading(true); setError("");
     try {
