@@ -7,6 +7,8 @@ import secrets
 import sqlite3
 import time
 from pathlib import Path
+
+from .config import settings
 from uuid import uuid4
 
 from fastapi import Depends, HTTPException
@@ -14,7 +16,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "data"
 AUTH_DB = DATA_DIR / "accounts.db"
-TOKEN_SECRET = os.getenv("ORDERFLOW_TOKEN_SECRET") or secrets.token_urlsafe(48)
+TOKEN_SECRET = settings.token_secret or secrets.token_urlsafe(48)
 bearer = HTTPBearer(auto_error=False)
 
 
