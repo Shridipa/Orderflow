@@ -45,7 +45,7 @@
 
 
 /* Order details view */
-.text-action{display:block;margin-top:5px;padding:0;border:0;background:transparent;color:var(--maroon);font:600 11px inherit;cursor:pointer;text-align:left}
+.text-action{display:block;margin-top:5px;padding:0;border:0;background:transparent;color:var(--maroon);font-family:inherit;font-size:11px;font-weight:600;cursor:pointer;text-align:left}
 .text-action:hover{text-decoration:underline}
 .details-backdrop{z-index:60}
 .details-modal{width:min(100%,620px);max-height:calc(100vh - 40px);overflow:auto;padding:26px;background:var(--bg-card);border:1px solid var(--border);border-radius:18px;box-shadow:0 24px 70px rgba(25,14,16,.24)}
