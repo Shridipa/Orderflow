@@ -8,6 +8,13 @@ class PaymentStatus(str, Enum):
     partially_paid = "partially_paid"
     paid = "paid"
 
+class OrderStatus(str, Enum):
+    pending = "pending"
+    confirmed = "confirmed"
+    in_progress = "in_progress"
+    ready = "ready"
+    delivered = "delivered"
+
 class ExtractRequest(BaseModel):
     message: str = Field(min_length=8, max_length=6000)
 
@@ -40,7 +47,7 @@ class OrderCreate(BaseModel):
     raw_message: str | None = None
 
 class StatusUpdate(BaseModel):
-    status: str
+    status: OrderStatus
 
 class PaymentCreate(BaseModel):
     amount: Decimal = Field(gt=0)
@@ -57,7 +64,7 @@ class OrderOut(BaseModel):
     amount_paid: Decimal
     outstanding: Decimal
     payment_status: PaymentStatus
-    status: str
+    status: OrderStatus
     delivery_location: str | None = None
     delivery_date: date | None = None
     customisation: str | None = None
