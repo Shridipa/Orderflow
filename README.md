@@ -47,7 +47,7 @@ API docs: http://localhost:8000/docs
 
 ## Demo workspace
 
-Open **Order book** in the Studio and select **Load 24 demo orders** when the workspace is empty. The backend creates 24 fictional bakery orders spanning pending, confirmed, in-progress, ready and delivered states, with a mix of paid, partially paid and unpaid balances. Every generated record is labelled as demo data. The endpoint refuses to load over existing orders, so it cannot silently replace a user's current workspace. The demo dataset lives in the current in-memory backend and is regenerated after a backend restart.
+Open **Order book** in the Studio and select **Load 24 demo orders** when the workspace is empty. The backend creates 24 fictional bakery orders spanning pending, confirmed, in-progress, ready and delivered states, with a mix of paid, partially paid and unpaid balances. Every generated record is labelled as demo data. The endpoint refuses to load over existing orders, so it cannot silently replace a user's current workspace. The backend persists order records in a local SQLite database. The demo endpoint only seeds an empty workspace; it does not silently replace existing orders.
 
 ## API integration
 
@@ -63,10 +63,10 @@ Order creation, listing, status changes and deletion in the Studio use the live 
 
 ## Current limitations
 
-- The backend store is currently in process memory. Real API-created orders are visible to the frontend, but are lost when the backend process restarts. SQLite/Supabase persistence is the next required step.
+- SQLite persistence is local to the backend instance; production hosting needs a durable database volume or managed database, backups and operational monitoring.
 - The Studio's message-to-draft parser is deterministic and rule-based, not an LLM. The sample chips are example customer messages; verify every extracted field.
 - The API has multi-item order support, but authentication, business workspaces and tenant isolation are not implemented yet.
-- Further payment collection is available in the API but is not yet exposed as an action in the Studio UI.
+- Authentication, business workspaces and tenant isolation are not implemented yet.
 
 ## AI attribution
 
@@ -88,3 +88,16 @@ The New order intake screen includes a configurable Promise Guard estimate befor
 - Requires an assessment of the current draft before saving; risky dates require an explicit operator override, while over-capacity dates are blocked until the date or settings change.
 
 The estimate treats each item quantity as one unit. It is not a validated production-capacity model: it does not account for product complexity, staff, shifts, equipment, ingredient inventory, holidays or food safety. Capacity and lead-time settings are operator-entered for the current intake session and are not yet persisted as bakery-wide settings. A feasible result is guidance, not a guarantee that an order can be fulfilled.
+
+
+## Custom Order DNA
+
+The New order screen includes an optional structured custom-cake specification:
+
+- Size or servings, flavour, filling or frosting, and layers or structure.
+- Design and decoration instructions, plus the exact message to place on the cake.
+- Customer-stated dietary or allergen notes, with a reminder to verify ingredients and cross-contact separately.
+- An optional shareable reference-image URL (file upload is not included).
+- A manually maintained customer-approval status: not requested, awaiting approval, approved or changes requested.
+
+The specification is stored with the order in the existing customisation field and is reconstructed in the order-details view as a kitchen-ready brief. The approval status is an internal record only; OrderFlow does not send approval requests or verify customer approval. Dietary notes are not a food-safety guarantee.

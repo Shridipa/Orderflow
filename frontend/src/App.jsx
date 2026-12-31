@@ -27,14 +27,46 @@ function parseMessage(text) {
   return { customer: nameMatch ? nameMatch[1].trim() : "", delivery: dayMatch ? dayMatch[1].replace(/^./, c => c.toUpperCase()) : "", advance: advanceMatch ? Number(advanceMatch[1]) : 0, items };
 }
 
+const CUSTOM_DNA_MARKER = "\n\n[ORDERFLOW_CUSTOM_DNA]\n";
+const emptyCustomOrder = () => ({ size: "", flavour: "", filling: "", layers: "", design: "", inscription: "", dietary: "", referenceUrl: "", approval: "Not requested" });
+
+function unpackCustomisation(value) {
+  const raw = String(value || "");
+  const markerIndex = raw.lastIndexOf(CUSTOM_DNA_MARKER);
+  if (markerIndex < 0) return { notes: raw, customOrder: null };
+  try {
+    const customOrder = JSON.parse(raw.slice(markerIndex + CUSTOM_DNA_MARKER.length));
+    return { notes: raw.slice(0, markerIndex), customOrder: { ...emptyCustomOrder(), ...customOrder } };
+  } catch {
+    return { notes: raw, customOrder: null };
+  }
+}
+
+function packCustomisation(notes, customOrder) {
+  const hasDetails = Object.entries(customOrder || {}).some(([key, value]) => String(value || "").trim() && (key !== "approval" || value !== "Not requested"));
+  const cleanNotes = String(notes || "").trim();
+  if (!hasDetails) return cleanNotes || null;
+  return cleanNotes + CUSTOM_DNA_MARKER + JSON.stringify(customOrder);
+}
+
+function customOrderSummary(customOrder) {
+  if (!customOrder) return "";
+  return [["Size",customOrder.size],["Flavour",customOrder.flavour],["Filling",customOrder.filling],["Layers",customOrder.layers],["Design",customOrder.design],["Cake message",customOrder.inscription],["Dietary notes",customOrder.dietary],["Reference",customOrder.referenceUrl],["Approval",customOrder.approval]]
+    .filter(([,value]) => String(value || "").trim())
+    .map(([label,value]) => label + ": " + value)
+    .join(" · ");
+}
+
 function fromApi(order) {
+  const customisation = unpackCustomisation(order.customisation);
   return {
     id: order.id, orderNumber: order.order_number, customer: order.customer_name,
     delivery: order.delivery_date || "Not specified",
     items: (order.items || []).map((item, index) => ({ id: order.id + "-" + index, qty: item.quantity, name: item.product, total: Number(item.line_total) })),
     advance: Number(order.amount_paid), total: Number(order.total), balance: Number(order.outstanding),
     payments: (order.payments || []).map(payment => ({ id: payment.id, amount: Number(payment.amount), method: payment.method || "Cash", note: payment.note || "", receivedAt: payment.received_at })),
-    notes: order.customisation || "", status: STATUS_FROM_API[order.status] || "Pending", isDemo: Boolean(order.is_demo), createdAt: order.created_at
+    notes: customisation.notes, customOrder: customisation.customOrder,
+    status: STATUS_FROM_API[order.status] || "Pending", isDemo: Boolean(order.is_demo), createdAt: order.created_at
   };
 }
 
@@ -66,6 +98,7 @@ function Sidebar({ active, onSelect, count, connected }) {
 
 function NewOrder({ onSave, notify, saving, orders }) {
   const [message, setMessage] = useState(""), [customer, setCustomer] = useState(""), [delivery, setDelivery] = useState(""), [advance, setAdvance] = useState(0), [notes, setNotes] = useState(""), [items, setItems] = useState([emptyItem()]);
+  const [customOrder, setCustomOrder] = useState(emptyCustomOrder);
   const [dailyCapacity, setDailyCapacity] = useState(30), [leadDays, setLeadDays] = useState(1), [checkedSignature, setCheckedSignature] = useState("");
   const subtotal = items.reduce((sum, item) => sum + Number(item.total || 0), 0), balance = Math.max(0, subtotal - Number(advance || 0));
   const requestedUnits = items.reduce((sum, item) => sum + (Number(item.qty) || 0), 0);
@@ -92,7 +125,7 @@ function NewOrder({ onSave, notify, saving, orders }) {
     const parsed = parseMessage(value); setCustomer(parsed.customer); setDelivery(parsed.delivery); setAdvance(parsed.advance); setItems(parsed.items.length ? parsed.items : [emptyItem()]);
     notify("Draft parsed from your message — verify every field before saving.");
   }
-  function clear() { setMessage(""); setCustomer(""); setDelivery(""); setAdvance(0); setNotes(""); setItems([emptyItem()]); }
+  function clear() { setMessage(""); setCustomer(""); setDelivery(""); setAdvance(0); setNotes(""); setItems([emptyItem()]); setCustomOrder(emptyCustomOrder()); }
   function updateItem(id, key, value) { setItems(old => old.map(item => item.id === id ? { ...item, [key]: value, dashed: false } : item)); }
   async function save() {
     if (!customer.trim()) return notify("Please enter a customer name.");
@@ -102,7 +135,7 @@ function NewOrder({ onSave, notify, saving, orders }) {
     if(checkedSignature!==signature) return notify("Run Promise Guard for the current draft before saving.");
     if(guardStatus==="unavailable") return notify("This date exceeds configured capacity. Choose an alternative date or adjust the capacity settings.");
     if(guardStatus==="risk" && !window.confirm("Promise Guard flagged this date as risky. Have you checked the workload and lead time? Save this order anyway?")) return;
-    const result = await onSave({ customer: customer.trim(), delivery: delivery.trim(), items: valid, advance: Number(advance || 0), notes: notes.trim(), rawMessage: message });
+    const result = await onSave({ customer: customer.trim(), delivery: delivery.trim(), items: valid, advance: Number(advance || 0), notes: notes.trim(), customOrder, rawMessage: message });
     if (result) clear();
   }
   return <section>
@@ -124,6 +157,21 @@ function NewOrder({ onSave, notify, saving, orders }) {
         <div className="totals-box"><div className="total-line"><span>Order subtotal</span><span>{money(subtotal)}</span></div><div className="total-line"><span>Advance received</span><span>{money(advance)}</span></div><div className="total-line balance"><span>Balance to collect</span><span>{money(balance)}</span></div></div>
         <button className="btn btn-primary full-width" disabled={saving} onClick={save}>{saving ? "Saving..." : "Save order"}</button>
       </div>
+    </div>
+    <div className="card custom-dna-card">
+      <div className="card-header"><div><span className="eyebrow">Custom cake specification</span><h2 className="card-title">Custom Order DNA</h2><p className="panel-subtitle">Capture the details the kitchen needs, in one structured brief.</p></div><span className="draft-tag">OPTIONAL</span></div>
+      <div className="custom-dna-grid">
+        <div><label htmlFor="dna-size">Size / servings</label><input id="dna-size" value={customOrder.size} onChange={event=>setCustomOrder(old=>({...old,size:event.target.value}))} placeholder="e.g. 2 kg / 20 servings"/></div>
+        <div><label htmlFor="dna-flavour">Cake flavour</label><input id="dna-flavour" value={customOrder.flavour} onChange={event=>setCustomOrder(old=>({...old,flavour:event.target.value}))} placeholder="e.g. Belgian chocolate"/></div>
+        <div><label htmlFor="dna-filling">Filling / frosting</label><input id="dna-filling" value={customOrder.filling} onChange={event=>setCustomOrder(old=>({...old,filling:event.target.value}))} placeholder="e.g. ganache, vanilla cream"/></div>
+        <div><label htmlFor="dna-layers">Layers / structure</label><input id="dna-layers" value={customOrder.layers} onChange={event=>setCustomOrder(old=>({...old,layers:event.target.value}))} placeholder="e.g. 3 layers, 2 tiers"/></div>
+        <div className="custom-dna-wide"><label htmlFor="dna-design">Design and decoration</label><textarea id="dna-design" className="dna-textarea" value={customOrder.design} onChange={event=>setCustomOrder(old=>({...old,design:event.target.value}))} placeholder="Colours, theme, finish, toppers and placement details..."/></div>
+        <div className="custom-dna-wide"><label htmlFor="dna-inscription">Message on cake</label><input id="dna-inscription" value={customOrder.inscription} onChange={event=>setCustomOrder(old=>({...old,inscription:event.target.value}))} placeholder="Exact spelling, punctuation and capitalisation"/></div>
+        <div className="custom-dna-wide"><label htmlFor="dna-dietary">Dietary / allergen notes</label><textarea id="dna-dietary" className="dna-textarea" value={customOrder.dietary} onChange={event=>setCustomOrder(old=>({...old,dietary:event.target.value}))} placeholder="Customer-stated requirements; verify ingredients and cross-contact separately..."/></div>
+        <div className="custom-dna-wide"><label htmlFor="dna-reference">Reference image link <span className="optional-label">Optional</span></label><input id="dna-reference" type="url" value={customOrder.referenceUrl} onChange={event=>setCustomOrder(old=>({...old,referenceUrl:event.target.value}))} placeholder="https://..."/><small className="field-help">Paste a shareable image URL. File uploads are not included in this version.</small></div>
+        <div><label htmlFor="dna-approval">Customer approval status</label><select id="dna-approval" value={customOrder.approval} onChange={event=>setCustomOrder(old=>({...old,approval:event.target.value}))}><option>Not requested</option><option>Awaiting approval</option><option>Approved</option><option>Changes requested</option></select></div>
+      </div>
+      <p className="hint-text">Record only what the customer has confirmed. “Approved” is a manual status you set after receiving approval; OrderFlow does not send an approval request.</p>
     </div>
     <div className="card promise-guard-card">
       <div className="card-header"><div><span className="eyebrow">Capacity-aware intake</span><h2 className="card-title">Promise Guard</h2><p className="panel-subtitle">Check the requested delivery date against existing bookings and your configured daily unit capacity.</p></div><span className="draft-tag">ESTIMATE</span></div>
@@ -167,6 +215,9 @@ function OrderDetailsModal({ order, onClose, onCollectPayment }) {
       <div className="details-section"><h3>Items ordered</h3><div className="details-items">{order.items.map((item, index) => <div className="details-item" key={item.id || index}><div><strong>{item.name}</strong><span>Quantity: {item.qty}</span></div><strong>{money(item.total)}</strong></div>)}</div></div>
       <div className="details-section"><h3>Payment summary</h3><div className="details-money"><div><span>Order total</span><strong>{money(order.total)}</strong></div><div><span>Amount received</span><strong className="emerald">{money(paid)}</strong></div><div className="details-balance"><span>Balance due</span><strong className={order.balance > 0 ? "maroon" : "emerald"}>{money(order.balance)}</strong></div></div></div>
       <div className="details-section"><div className="details-section-heading"><h3>Payment history</h3><span>{order.payments?.length || 0} entries</span></div>{order.payments?.length ? <div className="details-payments">{order.payments.map(payment => <div className="details-payment" key={payment.id}><div><strong>{money(payment.amount)}</strong><span>{payment.method || "Payment"} · {payment.receivedAt ? new Date(payment.receivedAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "Date unavailable"}</span>{payment.note && <small>{payment.note}</small>}</div><span className="emerald">Received</span></div>)}</div> : <p className="details-empty">No payments recorded yet.</p>}</div>
+      {order.customOrder && <div className="details-section"><h3>Custom Order DNA · Kitchen brief</h3><div className="custom-dna-detail-grid">
+        {[["Size / servings","size"],["Flavour","flavour"],["Filling / frosting","filling"],["Layers / structure","layers"],["Design / decoration","design"],["Message on cake","inscription"],["Dietary / allergen notes","dietary"],["Reference image link","referenceUrl"],["Customer approval","approval"]].filter(([,key])=>order.customOrder[key]).map(([label,key])=><div className="custom-dna-detail" key={key}><span>{label}</span><strong>{order.customOrder[key]}</strong></div>)}
+      </div></div>}
       {order.notes && <div className="details-section"><h3>Customisation / notes</h3><p className="details-notes">{order.notes}</p></div>}
       <div className="details-footer"><span>Created {order.createdAt ? new Date(order.createdAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "date unavailable"}</span>{order.balance > 0 && <button className="btn btn-primary" onClick={() => { onClose(); onCollectPayment(order); }}>Collect payment</button>}</div>
     </section>
@@ -262,12 +313,12 @@ function BakeDayPlan({ orders, onStatus, onViewDetails }) {
       </div>
       <div className="card bake-orders-card"><div className="card-header"><div><h2 className="card-title">Active production run sheet</h2><p className="panel-subtitle">Work still requiring preparation or handoff</p></div><span className="panel-total">{activeOrders.length} active</span></div>
         {activeOrders.length ? <div className="bake-run-list">{activeOrders.map(order=><article className="bake-run-row" key={order.id}>
-          <div className="bake-run-main"><div><strong>{order.orderNumber} · {order.customer}</strong><span>{order.items.map(item=>item.qty+"× "+item.name).join(" · ")}</span>{order.notes && <p className="bake-run-notes">Special instructions: {order.notes}</p>}</div><div className="bake-run-controls"><select className="status-select" value={order.status} onChange={event=>onStatus(order.id,event.target.value)} aria-label={"Update status for "+order.orderNumber}>{STATUSES.filter(status=>status!=="Delivered" || order.status==="Delivered").map(status=><option key={status}>{status}</option>)}</select><button className="text-action" onClick={()=>onViewDetails(order)}>View order</button></div></div>
+          <div className="bake-run-main"><div><strong>{order.orderNumber} · {order.customer}</strong><span>{order.items.map(item=>item.qty+"× "+item.name).join(" · ")}</span>{order.notes && <p className="bake-run-notes">Special instructions: {order.notes}</p>}{order.customOrder && <p className="bake-custom-dna-brief"><strong>Custom cake brief:</strong> {customOrderSummary(order.customOrder)}</p>}</div><div className="bake-run-controls"><select className="status-select" value={order.status} onChange={event=>onStatus(order.id,event.target.value)} aria-label={"Update status for "+order.orderNumber}>{STATUSES.filter(status=>status!=="Delivered" || order.status==="Delivered").map(status=><option key={status}>{status}</option>)}</select><button className="text-action" onClick={()=>onViewDetails(order)}>View order</button></div></div>
         </article>)}</div> : <p className="empty-note">No active production work remains for this date.</p>}
       </div>
       {dayOrders.some(order=>order.status==="Delivered") && <div className="card bake-orders-card bake-completed-card"><div className="card-header"><div><h2 className="card-title">Completed deliveries</h2><p className="panel-subtitle">Delivered orders retained for reference — no further baking required</p></div><span className="panel-total">{dayOrders.filter(order=>order.status==="Delivered").length} delivered</span></div>
         <div className="bake-run-list">{dayOrders.filter(order=>order.status==="Delivered").map(order=><article className="bake-run-row bake-run-completed" key={order.id}>
-          <div className="bake-run-main"><div><strong>{order.orderNumber} · {order.customer}</strong><span>{order.items.map(item=>item.qty+"× "+item.name).join(" · ")}</span>{order.notes && <p className="bake-run-notes">Special instructions: {order.notes}</p>}</div><div className="bake-run-controls"><span className="details-status status-delivered">Delivered</span><button className="text-action" onClick={()=>onViewDetails(order)}>View order</button></div></div>
+          <div className="bake-run-main"><div><strong>{order.orderNumber} · {order.customer}</strong><span>{order.items.map(item=>item.qty+"× "+item.name).join(" · ")}</span>{order.notes && <p className="bake-run-notes">Special instructions: {order.notes}</p>}{order.customOrder && <p className="bake-custom-dna-brief"><strong>Custom cake brief:</strong> {customOrderSummary(order.customOrder)}</p>}</div><div className="bake-run-controls"><span className="details-status status-delivered">Delivered</span><button className="text-action" onClick={()=>onViewDetails(order)}>View order</button></div></div>
         </article>)}</div>
       </div>}
     </>}
@@ -306,7 +357,7 @@ export default function App() {
         delivery_date: draft.delivery || null,
         items: draft.items.map(item => ({ product: item.name, quantity: item.qty, line_total: item.total })),
         advance_payment: draft.advance,
-        customisation: draft.notes || null,
+        customisation: packCustomisation(draft.notes, draft.customOrder),
         raw_message: draft.rawMessage || null
       }) });
       setOrders(old => [fromApi(created), ...old]); setConnected(true); setActive("book"); notify("Saved " + created.order_number + " to the backend.");
