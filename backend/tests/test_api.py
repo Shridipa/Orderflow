@@ -197,3 +197,43 @@ def test_operational_alerts_resolve_after_delivery_and_full_payment():
     client.patch(f"/api/v1/orders/{order_id}/status", json={"status": "delivered"})
     client.post(f"/api/v1/orders/{order_id}/payments", json={"amount": "1000"})
     assert client.get("/api/v1/alerts").json() == []
+
+
+def test_sqlite_store_restores_order_and_payment_history(tmp_path):
+    from app.store import load_orders, save_orders
+    from decimal import Decimal
+    from datetime import datetime, timezone
+
+    sample = [{
+        "id": "persist-1",
+        "order_number": "OF-PERSIST-1",
+        "customer_name": "Persistence Customer",
+        "customer_phone": None,
+        "product": "Cake",
+        "quantity": 1,
+        "unit_price": Decimal("1200"),
+        "items": [{"product": "Cake", "quantity": 1, "line_total": Decimal("1200")}],
+        "total": Decimal("1200"),
+        "amount_paid": Decimal("300"),
+        "outstanding": Decimal("900"),
+        "payments": [{
+            "id": "payment-1", "amount": Decimal("300"), "method": "UPI",
+            "note": "Advance", "received_at": datetime.now(timezone.utc)
+        }],
+        "payment_status": "partially_paid",
+        "status": "confirmed",
+        "delivery_location": None,
+        "delivery_date": "2030-01-01",
+        "customisation": None,
+        "created_at": datetime.now(timezone.utc),
+        "raw_message": None,
+    }]
+    database = tmp_path / "test-orderflow.db"
+    save_orders(sample, database)
+    restored = load_orders(database)
+    assert len(restored) == 1
+    assert restored[0]["id"] == "persist-1"
+    assert restored[0]["total"] == Decimal("1200")
+    assert restored[0]["outstanding"] == Decimal("900")
+    assert restored[0]["payments"][0]["amount"] == Decimal("300")
+    assert restored[0]["payments"][0]["method"] == "UPI"
