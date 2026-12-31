@@ -176,7 +176,7 @@ async def add_payment(order_id: str, payload: PaymentCreate, user: dict = Depend
     order["payment_status"] = (
         PaymentStatus.paid if order["outstanding"] == 0 else PaymentStatus.partially_paid
     )
-    save_orders()
+    save_orders(orders, path)
     return order
 
 
