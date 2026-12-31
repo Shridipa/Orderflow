@@ -11,6 +11,7 @@ client = TestClient(app)
 def isolate_test_workspace(tmp_path, monkeypatch):
     """Keep API tests away from a developer's real SQLite workspace."""
     monkeypatch.setattr(store, "DB_PATH", tmp_path / "test-workspace.db")
+    ORDERS.clear()
     yield
     ORDERS.clear()
 
@@ -24,7 +25,6 @@ def test_extract_rejects_too_short_message():
 
 
 def test_create_and_list_order():
-    ORDERS.clear()
     payload = {"customer_name": "Demo Customer", "product": "Cake", "quantity": 1, "unit_price": "1200", "advance_payment": "200"}
     response = client.post("/api/v1/orders", json=payload)
     assert response.status_code == 201
@@ -34,7 +34,6 @@ def test_create_and_list_order():
 
 
 def test_order_status_workflow_and_rejects_invalid_status():
-    ORDERS.clear()
     payload = {"customer_name": "Status Customer", "product": "Cake", "unit_price": "500"}
     created = client.post("/api/v1/orders", json=payload)
     assert created.status_code == 201
@@ -50,7 +49,6 @@ def test_order_status_workflow_and_rejects_invalid_status():
 
 
 def test_create_multi_item_order_and_delete():
-    ORDERS.clear()
     payload = {
         "customer_name": "Priya",
         "delivery_date": "Friday",
@@ -77,7 +75,6 @@ def test_create_multi_item_order_and_delete():
 
 
 def test_rejects_advance_greater_than_order_total():
-    ORDERS.clear()
     response = client.post("/api/v1/orders", json={
         "customer_name": "Test", "items": [{"product": "Cake", "quantity": 1, "line_total": "500"}],
         "advance_payment": "600"
@@ -86,7 +83,6 @@ def test_rejects_advance_greater_than_order_total():
 
 
 def test_demo_workspace_loads_24_labelled_fictional_orders():
-    ORDERS.clear()
     response = client.post("/api/v1/demo/load")
     assert response.status_code == 200
     orders = response.json()
@@ -98,7 +94,6 @@ def test_demo_workspace_loads_24_labelled_fictional_orders():
 
 
 def test_demo_workspace_does_not_overwrite_existing_orders():
-    ORDERS.clear()
     client.post("/api/v1/orders", json={"customer_name": "Existing", "product": "Cake", "unit_price": "500"})
     response = client.post("/api/v1/demo/load")
     assert response.status_code == 409
@@ -107,7 +102,6 @@ def test_demo_workspace_does_not_overwrite_existing_orders():
 
 
 def test_collect_payment_updates_paid_and_outstanding_balances():
-    ORDERS.clear()
     created = client.post("/api/v1/orders", json={
         "customer_name": "Payment Customer",
         "items": [{"product": "Cake", "quantity": 1, "line_total": "1000"}],
@@ -129,7 +123,6 @@ def test_collect_payment_updates_paid_and_outstanding_balances():
 
 
 def test_payment_cannot_exceed_outstanding_balance():
-    ORDERS.clear()
     created = client.post("/api/v1/orders", json={
         "customer_name": "Overpayment Customer",
         "items": [{"product": "Cake", "quantity": 1, "line_total": "1000"}],
@@ -143,7 +136,6 @@ def test_payment_cannot_exceed_outstanding_balance():
 
 
 def test_payment_history_records_advance_and_later_collections():
-    ORDERS.clear()
     created = client.post("/api/v1/orders", json={
         "customer_name": "History Customer",
         "items": [{"product": "Cake", "quantity": 1, "line_total": "1000"}],
@@ -167,7 +159,6 @@ def test_payment_history_records_advance_and_later_collections():
 
 
 def test_demo_orders_include_payment_history_for_simulated_advances():
-    ORDERS.clear()
     response = client.post("/api/v1/demo/load")
     assert response.status_code == 200
     for order in response.json():
@@ -177,7 +168,6 @@ def test_demo_orders_include_payment_history_for_simulated_advances():
 
 def test_operational_alerts_flag_overdue_delivery_and_open_balance():
     from datetime import date, timedelta
-    ORDERS.clear()
     created = client.post("/api/v1/orders", json={
         "customer_name": "Alert Customer",
         "items": [{"product": "Cake", "quantity": 1, "line_total": "1200"}],
@@ -197,7 +187,6 @@ def test_operational_alerts_flag_overdue_delivery_and_open_balance():
 
 def test_operational_alerts_resolve_after_delivery_and_full_payment():
     from datetime import date, timedelta
-    ORDERS.clear()
     created = client.post("/api/v1/orders", json={
         "customer_name": "Resolved Alert Customer",
         "items": [{"product": "Cake", "quantity": 1, "line_total": "1000"}],
