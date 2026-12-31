@@ -163,3 +163,37 @@ def test_demo_orders_include_payment_history_for_simulated_advances():
     for order in response.json():
         if float(order["amount_paid"]) > 0:
             assert sum(float(payment["amount"]) for payment in order["payments"]) == float(order["amount_paid"])
+
+
+def test_operational_alerts_flag_overdue_delivery_and_open_balance():
+    from datetime import date, timedelta
+    ORDERS.clear()
+    created = client.post("/api/v1/orders", json={
+        "customer_name": "Alert Customer",
+        "items": [{"product": "Cake", "quantity": 1, "line_total": "1200"}],
+        "delivery_date": (date.today() - timedelta(days=2)).isoformat(),
+        "advance_payment": "200"
+    })
+    assert created.status_code == 201
+    alerts = client.get("/api/v1/alerts")
+    assert alerts.status_code == 200
+    codes = {alert["code"] for alert in alerts.json()}
+    assert "delivery_overdue" in codes
+    assert "payment_due" in codes
+    overdue = next(alert for alert in alerts.json() if alert["code"] == "delivery_overdue")
+    assert overdue["severity"] == "high"
+    assert overdue["order_number"] == created.json()["order_number"]
+
+
+def test_operational_alerts_resolve_after_delivery_and_full_payment():
+    from datetime import date, timedelta
+    ORDERS.clear()
+    created = client.post("/api/v1/orders", json={
+        "customer_name": "Resolved Alert Customer",
+        "items": [{"product": "Cake", "quantity": 1, "line_total": "1000"}],
+        "delivery_date": (date.today() - timedelta(days=1)).isoformat()
+    })
+    order_id = created.json()["id"]
+    client.patch(f"/api/v1/orders/{order_id}/status", json={"status": "delivered"})
+    client.post(f"/api/v1/orders/{order_id}/payments", json={"amount": "1000"})
+    assert client.get("/api/v1/alerts").json() == []
