@@ -111,3 +111,15 @@ class DashboardSummary(BaseModel):
     revenue: Decimal
     outstanding: Decimal
     estimated_profit: Decimal
+
+
+class OperationalAlert(BaseModel):
+    id: str
+    code: str
+    severity: str
+    order_id: str
+    order_number: str
+    customer_name: str
+    message: str
+    outstanding: Decimal
+    delivery_date: str | None = None
