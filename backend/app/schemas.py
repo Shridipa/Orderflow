@@ -1,0 +1,72 @@
+from datetime import date, datetime
+from decimal import Decimal
+from enum import Enum
+from pydantic import BaseModel, Field
+
+class PaymentStatus(str, Enum):
+    unpaid = "unpaid"
+    partially_paid = "partially_paid"
+    paid = "paid"
+
+class ExtractRequest(BaseModel):
+    message: str = Field(min_length=8, max_length=6000)
+
+class ExtractedOrder(BaseModel):
+    customer_name: str | None = None
+    customer_phone: str | None = None
+    product: str = "Unspecified product"
+    quantity: int = Field(default=1, ge=1, le=1000)
+    unit_price: Decimal | None = Field(default=None, ge=0)
+    delivery_location: str | None = None
+    delivery_date: date | None = None
+    customisation: str | None = None
+    advance_payment: Decimal = Field(default=Decimal("0"), ge=0)
+    payment_status: PaymentStatus = PaymentStatus.unpaid
+    confidence: str = "low"
+    missing_fields: list[str] = []
+    source: str = "fallback"
+
+class OrderCreate(BaseModel):
+    customer_name: str = Field(min_length=1, max_length=120)
+    customer_phone: str | None = None
+    product: str = Field(min_length=1, max_length=160)
+    quantity: int = Field(default=1, ge=1, le=1000)
+    unit_price: Decimal = Field(ge=0)
+    delivery_location: str | None = None
+    delivery_date: date | None = None
+    customisation: str | None = None
+    delivery_charge: Decimal = Field(default=Decimal("0"), ge=0)
+    advance_payment: Decimal = Field(default=Decimal("0"), ge=0)
+    raw_message: str | None = None
+
+class StatusUpdate(BaseModel):
+    status: str
+
+class PaymentCreate(BaseModel):
+    amount: Decimal = Field(gt=0)
+
+class OrderOut(BaseModel):
+    id: str
+    order_number: str
+    customer_name: str
+    customer_phone: str | None = None
+    product: str
+    quantity: int
+    unit_price: Decimal
+    total: Decimal
+    amount_paid: Decimal
+    outstanding: Decimal
+    payment_status: PaymentStatus
+    status: str
+    delivery_location: str | None = None
+    delivery_date: date | None = None
+    customisation: str | None = None
+    created_at: datetime
+    raw_message: str | None = None
+
+class DashboardSummary(BaseModel):
+    total_orders: int
+    pending_orders: int
+    revenue: Decimal
+    outstanding: Decimal
+    estimated_profit: Decimal
