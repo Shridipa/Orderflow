@@ -70,6 +70,16 @@ class StatusUpdate(BaseModel):
 
 class PaymentCreate(BaseModel):
     amount: Decimal = Field(gt=0)
+    method: str = Field(default="Cash", min_length=1, max_length=40)
+    note: str | None = Field(default=None, max_length=200)
+
+
+class PaymentTransactionOut(BaseModel):
+    id: str
+    amount: Decimal
+    method: str = "Cash"
+    note: str | None = None
+    received_at: datetime
 
 
 class OrderOut(BaseModel):
@@ -85,6 +95,7 @@ class OrderOut(BaseModel):
     total: Decimal
     amount_paid: Decimal
     outstanding: Decimal
+    payments: list[PaymentTransactionOut] = Field(default_factory=list)
     payment_status: PaymentStatus
     status: OrderStatus
     delivery_location: str | None = None
