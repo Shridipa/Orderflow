@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.ai import extract
 from app.config import settings
 from app.schemas import (
-    DashboardSummary, ExtractRequest, ExtractedOrder, OrderCreate, OrderOut,
+    DashboardSummary, ExtractRequest, ExtractedOrder, OrderCreate, OrderOut, OperationalAlert,
     OrderStatus, PaymentCreate, PaymentStatus, StatusUpdate,
 )
 from app.store import ORDERS, dashboard
@@ -140,6 +140,53 @@ async def add_payment(order_id: str, payload: PaymentCreate):
         PaymentStatus.paid if order["outstanding"] == 0 else PaymentStatus.partially_paid
     )
     return order
+
+
+
+
+@router.get("/alerts", response_model=list[OperationalAlert])
+async def operational_alerts():
+    """Return actionable payment and delivery alerts derived from current orders."""
+    today = datetime.now(timezone.utc).date()
+    alerts = []
+    for order in ORDERS:
+        delivery_raw = order.get("delivery_date")
+        delivery_day = None
+        if delivery_raw:
+            try:
+                delivery_day = datetime.fromisoformat(str(delivery_raw)).date()
+            except ValueError:
+                # Free-form dates such as 'Friday' are not guessed.
+                delivery_day = None
+        status = order["status"]
+        if delivery_day and status != OrderStatus.delivered:
+            days_until = (delivery_day - today).days
+            if days_until < 0:
+                alerts.append({
+                    "id": f"{order['id']}:delivery_overdue", "code": "delivery_overdue",
+                    "severity": "high", "order_id": order["id"],
+                    "order_number": order["order_number"], "customer_name": order["customer_name"],
+                    "message": f"Delivery date passed by {abs(days_until)} day(s); order is not delivered.",
+                    "outstanding": order["outstanding"], "delivery_date": str(delivery_raw),
+                })
+            elif days_until <= 1:
+                alerts.append({
+                    "id": f"{order['id']}:delivery_soon", "code": "delivery_soon",
+                    "severity": "warning", "order_id": order["id"],
+                    "order_number": order["order_number"], "customer_name": order["customer_name"],
+                    "message": "Delivery is due today or tomorrow; confirm fulfilment readiness.",
+                    "outstanding": order["outstanding"], "delivery_date": str(delivery_raw),
+                })
+        if order["outstanding"] > 0:
+            alerts.append({
+                "id": f"{order['id']}:payment_due", "code": "payment_due",
+                "severity": "info", "order_id": order["id"],
+                "order_number": order["order_number"], "customer_name": order["customer_name"],
+                "message": "Payment balance remains to be collected.",
+                "outstanding": order["outstanding"], "delivery_date": str(delivery_raw) if delivery_raw else None,
+            })
+    priority = {"high": 0, "warning": 1, "info": 2}
+    return sorted(alerts, key=lambda alert: (priority[alert["severity"]], alert["delivery_date"] or "9999-12-31", alert["order_number"]))
 
 
 @router.get("/dashboard/summary", response_model=DashboardSummary)
