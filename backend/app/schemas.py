@@ -108,9 +108,8 @@ class OrderOut(BaseModel):
 class DashboardSummary(BaseModel):
     total_orders: int
     pending_orders: int
-    revenue: Decimal
+    order_value: Decimal
     outstanding: Decimal
-    estimated_profit: Decimal
 
 
 class OperationalAlert(BaseModel):
