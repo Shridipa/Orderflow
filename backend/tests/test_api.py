@@ -1,8 +1,9 @@
 import pytest
 from fastapi.testclient import TestClient
 import app.store as store
+import app.auth as auth
+import app.main as main_module
 from app.main import app
-from app.store import ORDERS
 
 client = TestClient(app)
 
@@ -11,9 +12,14 @@ client = TestClient(app)
 def isolate_test_workspace(tmp_path, monkeypatch):
     """Keep API tests away from a developer's real SQLite workspace."""
     monkeypatch.setattr(store, "DB_PATH", tmp_path / "test-workspace.db")
-    ORDERS.clear()
+    monkeypatch.setattr(auth, "AUTH_DB", tmp_path / "accounts.db")
+    monkeypatch.setattr(main_module, "workspace_path", lambda user_id: tmp_path / "workspaces" / (user_id + ".db"))
+    client.headers.clear()
+    account = client.post("/auth/register", json={"email": "owner@example.com", "password": "correct-horse-battery"})
+    assert account.status_code == 200
+    client.headers["Authorization"] = "Bearer " + account.json()["access_token"]
     yield
-    ORDERS.clear()
+    client.headers.clear()
 
 
 def test_health():
@@ -97,7 +103,7 @@ def test_demo_workspace_does_not_overwrite_existing_orders():
     client.post("/api/v1/orders", json={"customer_name": "Existing", "product": "Cake", "unit_price": "500"})
     response = client.post("/api/v1/demo/load")
     assert response.status_code == 409
-    assert len(ORDERS) == 1
+    assert len(client.get("/api/v1/orders").json()) == 1
 
 
 
@@ -131,8 +137,9 @@ def test_payment_cannot_exceed_outstanding_balance():
     order_id = created.json()["id"]
     response = client.post(f"/api/v1/orders/{order_id}/payments", json={"amount": "801"})
     assert response.status_code == 422
-    assert ORDERS[0]["amount_paid"] == 200
-    assert ORDERS[0]["outstanding"] == 800
+    current = client.get("/api/v1/orders").json()[0]
+    assert current["amount_paid"] == "200"
+    assert current["outstanding"] == "800"
 
 
 def test_payment_history_records_advance_and_later_collections():
@@ -280,3 +287,43 @@ def test_order_creation_rejects_invalid_quantities_and_negative_prices():
     })
     assert invalid_quantity.status_code == 422
     assert negative_price.status_code == 422
+
+
+
+def test_accounts_have_isolated_order_workspaces():
+    first = client.post("/api/v1/orders", json={
+        "customer_name": "Private Customer", "product": "Cake", "unit_price": "500"
+    })
+    assert first.status_code == 201
+    first_order_id = first.json()["id"]
+
+    second_client = TestClient(app)
+    second = second_client.post("/auth/register", json={
+        "email": "second@example.com", "password": "another-secure-password"
+    })
+    assert second.status_code == 200
+    second_client.headers["Authorization"] = "Bearer " + second.json()["access_token"]
+
+    assert second_client.get("/api/v1/orders").json() == []
+    assert second_client.patch(
+        f"/api/v1/orders/{first_order_id}/status", json={"status": "delivered"}
+    ).status_code == 404
+    assert second_client.delete(f"/api/v1/orders/{first_order_id}").status_code == 404
+    assert len(client.get("/api/v1/orders").json()) == 1
+
+
+def test_protected_order_endpoints_reject_missing_authentication():
+    anonymous = TestClient(app)
+    assert anonymous.get("/api/v1/orders").status_code == 401
+    assert anonymous.post("/api/v1/demo/load").status_code == 401
+
+
+def test_registration_rejects_weak_password_and_duplicate_email():
+    weak = client.post("/auth/register", json={
+        "email": "weak@example.com", "password": "short"
+    })
+    duplicate = client.post("/auth/register", json={
+        "email": "owner@example.com", "password": "another-secure-password"
+    })
+    assert weak.status_code == 422
+    assert duplicate.status_code == 409

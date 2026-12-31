@@ -73,7 +73,7 @@ function fromApi(order) {
 async function request(path, options = {}) {
   const response = await fetch(API + path, {
     ...options,
-    headers: { ...(options.body ? { "Content-Type": "application/json" } : {}), ...options.headers }
+    headers: { ...(options.body ? { "Content-Type": "application/json" } : {}), ...(localStorage.getItem("orderflow_token") ? { Authorization: "Bearer " + localStorage.getItem("orderflow_token") } : {}), ...options.headers }
   });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
@@ -83,9 +83,9 @@ async function request(path, options = {}) {
   return response.json();
 }
 
-function Sidebar({ active, onSelect, count, connected }) {
+function Sidebar({ active, onSelect, count, connected, onLogout }) {
   return <aside className="sidebar">
-    <div className="brand"><div className="brand-icon">O</div><span className="brand-name">OrderFlow</span><span className="brand-badge">Studio</span></div>
+    <div className="brand"><div className="brand-icon">O</div><span className="brand-name">OrderFlow</span><span className="brand-badge">Studio</span><button className="text-action" onClick={onLogout} style={{marginLeft:"auto"}}>Sign out</button></div>
     <nav className="nav">
       <button className={"nav-btn " + (active === "dashboard" ? "active" : "")} onClick={() => onSelect("dashboard")}>Business overview</button>
       <button className={"nav-btn " + (active === "new" ? "active" : "")} onClick={() => onSelect("new")}>New order</button>
@@ -327,6 +327,8 @@ function BakeDayPlan({ orders, onStatus, onViewDetails }) {
 }
 
 export default function App() {
+  const [session, setSession] = useState(() => localStorage.getItem("orderflow_token"));
+  const [authMode, setAuthMode] = useState("login"), [authEmail, setAuthEmail] = useState(""), [authPassword, setAuthPassword] = useState(""), [authBusy, setAuthBusy] = useState(false), [authError, setAuthError] = useState("");
   const [active, setActive] = useState("dashboard"), [orders, setOrders] = useState([]), [connected, setConnected] = useState(false);
   const [loading, setLoading] = useState(true), [saving, setSaving] = useState(false), [demoLoading, setDemoLoading] = useState(false), [busyId, setBusyId] = useState(null);
   const [toast, setToast] = useState(""), [error, setError] = useState("");
@@ -340,7 +342,16 @@ export default function App() {
     catch (err) { setConnected(false); setError(err.message || "Could not connect to backend."); }
     finally { setLoading(false); }
   }
-  useEffect(() => { loadOrders(); return () => clearTimeout(timer.current); }, []);
+  useEffect(() => { if (session) loadOrders(); else setLoading(false); return () => clearTimeout(timer.current); }, [session]);
+  async function submitAuth(event) {
+    event.preventDefault(); setAuthBusy(true); setAuthError("");
+    try {
+      const result = await request("/auth/" + (authMode === "register" ? "register" : "login"), { method: "POST", body: JSON.stringify({ email: authEmail, password: authPassword }) });
+      localStorage.setItem("orderflow_token", result.access_token); setSession(result.access_token); setAuthPassword("");
+    } catch (err) { setAuthError(err.message || "Could not authenticate."); }
+    finally { setAuthBusy(false); }
+  }
+  function signOut() { localStorage.removeItem("orderflow_token"); setSession(null); setOrders([]); setConnected(false); setActive("dashboard"); }
   async function loadDemo() {
     setDemoLoading(true); setError("");
     try {
@@ -396,7 +407,8 @@ export default function App() {
     catch (err) { setError(err.message || "Could not delete order."); }
     finally { setBusyId(null); }
   }
-  return <div className="app-shell"><Sidebar active={active} onSelect={setActive} count={orders.length} connected={connected}/><main className="main">
+  if (!session) return <div className="auth-shell"><form className="auth-card" onSubmit={submitAuth}><div className="brand"><div className="brand-icon">O</div><span className="brand-name">OrderFlow</span><span className="brand-badge">Studio</span></div><span className="eyebrow">Private bakery workspace</span><h1>{authMode === "register" ? "Create your account" : "Welcome back"}</h1><p className="page-subtitle">Your orders and payment records are stored in a workspace isolated from other accounts.</p>{authError && <p role="alert" className="api-error">{authError}</p>}<div className="form-group"><label htmlFor="auth-email">Email</label><input id="auth-email" type="email" required autoComplete="email" value={authEmail} onChange={e=>setAuthEmail(e.target.value)}/></div><div className="form-group"><label htmlFor="auth-password">Password</label><input id="auth-password" type="password" required minLength={authMode === "register" ? 10 : 1} autoComplete={authMode === "register" ? "new-password" : "current-password"} value={authPassword} onChange={e=>setAuthPassword(e.target.value)}/>{authMode === "register" && <small className="field-help">Use at least 10 characters.</small>}</div><button className="btn btn-primary full-width" disabled={authBusy}>{authBusy ? "Please wait..." : authMode === "register" ? "Create private workspace" : "Sign in"}</button><p className="hint-text">{authMode === "register" ? "Already have an account?" : "New to OrderFlow?"} <button type="button" className="text-action" onClick={()=>{setAuthMode(authMode==="register"?"login":"register");setAuthError("");}}>{authMode === "register" ? "Sign in" : "Create account"}</button></p></form></div>;
+  return <div className="app-shell"><Sidebar active={active} onSelect={setActive} count={orders.length} connected={connected} onLogout={signOut}/><main className="main">
     {error && <p role="alert" className="api-error">{error}</p>}
     {loading ? <div className="card">Loading orders from backend...</div> : active === "dashboard" ? <BusinessOverview orders={orders} onLoadDemo={loadDemo} demoLoading={demoLoading} onOpenOrders={() => setActive("book")}/> : active === "new" ? <NewOrder onSave={saveOrder} notify={notify} saving={saving} orders={orders}/> : active === "plan" ? <BakeDayPlan orders={orders} onStatus={updateStatus} onViewDetails={setDetailsOrder}/> : <OrderBook orders={orders} onStatus={updateStatus} onDelete={deleteOrder} onNew={() => setActive("new")} onLoadDemo={loadDemo} demoLoading={demoLoading} busyId={busyId} onCollectPayment={collectPayment} onViewDetails={setDetailsOrder}/>}
   </main>
