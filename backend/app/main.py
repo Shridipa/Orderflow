@@ -11,6 +11,7 @@ app = FastAPI(title="OrderFlow AI API", version="0.1.0")
 app.add_middleware(CORSMiddleware, allow_origins=[settings.frontend_origin], allow_credentials=True, allow_methods=["*"], allow_headers=["*"])
 router = APIRouter()
 
+@app.get("/health")
 @router.get("/health")
 async def health():
     return {"status": "ok", "service": "orderflow-api"}
