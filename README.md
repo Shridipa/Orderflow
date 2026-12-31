@@ -47,7 +47,7 @@ API docs: http://localhost:8000/docs
 
 ## Demo workspace
 
-Open **Order book** in the Studio and select **Load 24 demo orders** when the workspace is empty. The backend creates 24 fictional bakery orders spanning pending, confirmed, in-progress, ready and delivered states, with a mix of paid, partially paid and unpaid balances. Every generated record is labelled as demo data. The endpoint refuses to load over existing orders, so it cannot silently replace a user's current workspace. The backend persists order records in a local SQLite database. The demo endpoint only seeds an empty workspace; it does not silently replace existing orders.
+Open **Order book** in the Studio and select **Load 24 demo orders** when the workspace is empty. The backend creates 24 fictional bakery orders spanning pending, confirmed, in-progress, ready and delivered states, with a mix of paid, partially paid and unpaid balances. Every generated record is labelled as demo data. The endpoint refuses to load over existing orders, so it cannot silently replace a user's current workspace. The backend persists order records in a local SQLite database. The demo endpoint only seeds an empty workspace; it does not silently replace existing orders. Generated `OF-` order numbers advance beyond the highest existing `OF-` number, so deleting an order does not cause that number to be reused.
 
 ## API integration
 
@@ -56,7 +56,7 @@ Open **Order book** in the Studio and select **Load 24 demo orders** when the wo
 - `PATCH /api/v1/orders/{order_id}/status` — update fulfilment status
 - `DELETE /api/v1/orders/{order_id}` — delete an order
 - `POST /api/v1/orders/{order_id}/payments` — record a further payment
-- `GET /api/v1/dashboard/summary` — backend summary
+- `GET /api/v1/dashboard/summary` — order-value and outstanding-balance summary (not profit reporting)
 - `POST /api/v1/ai/extract-order` — backend extraction endpoint
 
 Order creation, listing, status changes and deletion in the Studio use the live FastAPI API. The UI does not show hard-coded example orders. Demo records are created by an explicit backend action and clearly labelled as simulated. If the API is unavailable, it shows a connection error rather than falling back to sample data.
@@ -65,8 +65,8 @@ Order creation, listing, status changes and deletion in the Studio use the live 
 
 - SQLite persistence is local to the backend instance; production hosting needs a durable database volume or managed database, backups and operational monitoring.
 - The Studio's message-to-draft parser is deterministic and rule-based, not an LLM. The sample chips are example customer messages; verify every extracted field.
-- The API has multi-item order support, but authentication, business workspaces and tenant isolation are not implemented yet.
-- Authentication, business workspaces and tenant isolation are not implemented yet.
+- Authentication, business workspaces and tenant isolation are not implemented. Do not expose this API publicly or use it for multiple businesses until these controls are implemented.
+- Dashboard order value is the value of saved orders, not verified cash revenue or profit. No profit estimate is shown because ingredient, labour, overhead and waste costs are not yet modelled.
 
 ## AI attribution
 

@@ -10,7 +10,7 @@ from app.schemas import (
     DashboardSummary, ExtractRequest, ExtractedOrder, OrderCreate, OrderOut, OperationalAlert,
     OrderStatus, PaymentCreate, PaymentStatus, StatusUpdate,
 )
-from app.store import ORDERS, dashboard, load_orders, save_orders
+from app.store import ORDERS, dashboard, load_orders, next_order_number, save_orders
 from app.demo_data import build_demo_orders
 
 app = FastAPI(title="OrderFlow AI API", version="0.2.0")
@@ -85,7 +85,7 @@ async def create_order(payload: OrderCreate):
     first_item = items[0]
     order = {
         "id": str(uuid4()),
-        "order_number": f"OF-{1001 + len(ORDERS)}",
+        "order_number": next_order_number(),
         "customer_name": payload.customer_name,
         "customer_phone": payload.customer_phone,
         "product": first_item["product"],
