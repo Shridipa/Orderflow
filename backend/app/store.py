@@ -86,12 +86,23 @@ def next_order_number() -> str:
             )
     return f"OF-{value}"
 
-def dashboard() -> DashboardSummary:
-    order_value = sum((o["total"] for o in ORDERS), Decimal("0"))
-    outstanding = sum((o["outstanding"] for o in ORDERS), Decimal("0"))
+def dashboard(orders: list[dict] | None = None) -> DashboardSummary:
+    current_orders = ORDERS if orders is None else orders
+    order_value = sum((o["total"] for o in current_orders), Decimal("0"))
+    outstanding = sum((o["outstanding"] for o in current_orders), Decimal("0"))
     return DashboardSummary(
-        total_orders=len(ORDERS),
-        pending_orders=sum(o["status"] == "pending" for o in ORDERS),
+        total_orders=len(current_orders),
+        pending_orders=sum(o["status"] == "pending" for o in current_orders),
         order_value=order_value,
         outstanding=outstanding,
     )
+
+
+def workspace_path(user_id: str) -> Path:
+    """Each account gets a separate SQLite database file."""
+    safe_id = "".join(ch for ch in user_id if ch.isalnum() or ch == "-")
+    if not safe_id or safe_id != user_id:
+        raise ValueError("Invalid workspace identifier")
+    path = Path(__file__).resolve().parents[1] / "data" / "workspaces" / f"{safe_id}.db"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
