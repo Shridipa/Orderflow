@@ -123,6 +123,20 @@ function BusinessOverview({ orders, onLoadDemo, demoLoading, onOpenOrders }) {
   const outstanding = orders.reduce((sum, order) => sum + order.balance, 0);
   const atRisk = orders.filter(order => order.balance > 0 && order.delivery && !["Not specified", ""].includes(order.delivery) && !Number.isNaN(Date.parse(order.delivery)) && Date.parse(order.delivery) < Date.now() && order.status !== "Delivered");
   const statusCounts = STATUSES.map(status => ({ status, count: orders.filter(order => order.status === status).length }));
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const alerts = orders.flatMap(order => {
+    const found = [];
+    const match = (order.delivery || "").match(/^(\\d{4})-(\\d{2})-(\\d{2})$/);
+    const deliveryDay = match ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])) : null;
+    if (deliveryDay && order.status !== "Delivered") {
+      const days = Math.round((deliveryDay - today) / 86400000);
+      if (days < 0) found.push({ id: order.id + "-overdue", severity: "high", title: "Overdue delivery", order, detail: Math.abs(days) + " day(s) past due" });
+      else if (days <= 1) found.push({ id: order.id + "-soon", severity: "warning", title: "Delivery due soon", order, detail: days === 0 ? "Due today" : "Due tomorrow" });
+    }
+    if (order.balance > 0) found.push({ id: order.id + "-payment", severity: "info", title: "Payment outstanding", order, detail: money(order.balance) + " to collect" });
+    return found;
+  }).sort((a, b) => ({ high: 0, warning: 1, info: 2 }[a.severity] - ({ high: 0, warning: 1, info: 2 }[b.severity])) || a.order.orderNumber.localeCompare(b.order.orderNumber));
+
   const lastSeven = Array.from({ length: 7 }, (_, index) => {
     const date = new Date(); date.setHours(0,0,0,0); date.setDate(date.getDate() - (6-index));
     const key = date.toISOString().slice(0,10);
@@ -135,6 +149,7 @@ function BusinessOverview({ orders, onLoadDemo, demoLoading, onOpenOrders }) {
     {orders.some(order => order.isDemo) && <div className="demo-banner"><strong>SIMULATED BUSINESS DATA</strong><span>All figures below are generated for product demonstration; they are not actual sales or customer activity.</span></div>}
     {orders.length === 0 ? <div className="card overview-empty"><h2>Bring the bakery workspace to life</h2><p>Load 24 fictional orders to explore payment visibility, fulfilment stages and business insights.</p><button className="btn btn-primary" disabled={demoLoading} onClick={onLoadDemo}>{demoLoading ? "Loading demo data..." : "Load 24 demo orders"}</button></div> : <>
       <div className="stats-grid overview-stats"><div className="stat-card"><div className="stat-label">Order value</div><div className="stat-value">{money(total)}</div><div className="stat-foot">Value of {orders.length} orders</div></div><div className="stat-card"><div className="stat-label">Payments collected</div><div className="stat-value emerald">{money(collected)}</div><div className="stat-foot">{paidPct}% of order value collected</div></div><div className="stat-card"><div className="stat-label">Outstanding balance</div><div className="stat-value maroon">{money(outstanding)}</div><div className="stat-foot">Still to be collected</div></div><div className="stat-card"><div className="stat-label">Payment follow-ups</div><div className="stat-value">{orders.filter(order => order.balance > 0).length}</div><div className="stat-foot">Orders with a remaining balance</div></div></div>
+      <div className="card alerts-card"><div className="card-header"><div><h2 className="card-title">Operational alerts</h2><p className="panel-subtitle">Delivery risks and balances that may need attention</p></div><span className="panel-total">{alerts.length} alerts</span></div>{alerts.length === 0 ? <p className="empty-note">No active operational alerts. Orders are up to date.</p> : <div className="alerts-list">{alerts.slice(0, 8).map(alert => <div className="alert-row" key={alert.id}><span className={"alert-marker " + alert.severity}/><div className="alert-copy"><strong>{alert.title} · {alert.order.orderNumber}</strong><span>{alert.order.customer} — {alert.detail}</span></div><strong className="alert-amount">{alert.severity === "info" ? money(alert.order.balance) : alert.order.status}</strong></div>)}</div>}{alerts.length > 8 && <p className="alerts-more">Showing 8 of {alerts.length} alerts. Open the order book to review all orders.</p>}</div>
       <div className="overview-grid">
         <div className="card"><div className="card-header"><div><h2 className="card-title">Fulfilment pipeline</h2><p className="panel-subtitle">Where every order currently stands</p></div><span className="panel-total">{orders.length} orders</span></div><div className="pipeline-list">{statusCounts.map(item => <div className="pipeline-row" key={item.status}><span>{item.status}</span><div className="pipeline-track"><div className="pipeline-fill" style={{width: (item.count / Math.max(1,orders.length) * 100) + "%"}}/></div><strong>{item.count}</strong></div>)}</div></div>
         <div className="card"><div className="card-header"><div><h2 className="card-title">Collection health</h2><p className="panel-subtitle">Paid versus still outstanding</p></div></div><div className="collection-figure">{paidPct}<span>% collected</span></div><div className="collection-track"><div style={{width: paidPct + "%"}}/></div><div className="collection-legend"><span><i className="legend-dot collected-dot"/>Collected {money(collected)}</span><span><i className="legend-dot due-dot"/>Due {money(outstanding)}</span></div></div>
