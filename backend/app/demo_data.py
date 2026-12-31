@@ -66,6 +66,7 @@ def build_demo_orders() -> list[dict]:
             "product": product, "quantity": sum(item["quantity"] for item in items),
             "unit_price": Decimal(unit_price), "items": items,
             "total": total, "amount_paid": paid, "outstanding": outstanding,
+            "payments": ([{"id": str(uuid4()), "amount": paid, "method": "Advance", "note": "Simulated advance payment", "received_at": created}] if paid > 0 else []),
             "payment_status": PaymentStatus.paid if outstanding == 0 else PaymentStatus.partially_paid if paid > 0 else PaymentStatus.unpaid,
             "status": STATUSES[index], "delivery_location": "Kolkata (simulated)",
             "delivery_date": (today + timedelta(days=(index % 7)-2)).isoformat(),
