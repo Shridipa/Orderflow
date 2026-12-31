@@ -25,3 +25,20 @@
 
 
 .alerts-card{margin-bottom:18px}.alerts-list{display:grid;gap:0}.alert-row{display:flex;align-items:center;gap:11px;padding:11px 0;border-top:1px solid var(--border)}.alert-marker{width:8px;height:8px;border-radius:50%;flex:0 0 8px}.alert-marker.high{background:#b42318}.alert-marker.warning{background:#d97706}.alert-marker.info{background:#64748b}.alert-copy{min-width:0;flex:1}.alert-copy strong,.alert-copy span{display:block}.alert-copy strong{font-size:12.5px;color:var(--text-primary)}.alert-copy span{font-size:11px;color:var(--text-muted);margin-top:3px}.alert-amount{font-size:12px;color:var(--maroon);white-space:nowrap}.alerts-more{font-size:11px;color:var(--text-muted);margin-top:8px}
+
+
+/* Payment collection dialog */
+.modal-backdrop{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:20px;background:rgba(25,14,16,.48);backdrop-filter:blur(3px)}
+.payment-modal{width:min(100%,460px);max-height:calc(100vh - 40px);overflow:auto;padding:26px;background:var(--bg-card);border:1px solid var(--border);border-radius:18px;box-shadow:0 24px 70px rgba(25,14,16,.24)}
+.modal-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:20px}
+.modal-heading h2{font-size:22px;letter-spacing:-.02em;margin:0 0 5px}
+.modal-heading p{font-size:12px;color:var(--text-muted)}
+.modal-close{flex:0 0 34px}
+.payment-due{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 16px;margin-bottom:20px;border:1px solid var(--border);border-radius:12px;background:var(--bg-input);font-size:12px;color:var(--text-secondary)}
+.payment-due strong{font-size:18px;color:var(--maroon)}
+.payment-modal .form-group{margin-bottom:16px}
+.payment-modal .form-group input,.payment-modal .form-group select{margin-top:2px}
+.field-help{display:block;margin-top:6px;color:var(--text-muted);font-size:11px}
+.optional-label{font-weight:400;color:var(--text-muted)}
+.modal-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:22px;padding-top:17px;border-top:1px solid var(--border)}
+@media(max-width:520px){.payment-modal{padding:21px}.modal-actions .btn{flex:1}}
