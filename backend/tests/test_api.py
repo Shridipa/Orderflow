@@ -4,24 +4,28 @@ from app.store import ORDERS
 
 client = TestClient(app)
 
+
 def test_health():
     assert client.get("/health").json()["status"] == "ok"
 
+
 def test_extract_rejects_too_short_message():
-    assert client.post("/api/v1/ai/extract-order", json={"message":"short"}).status_code == 422
+    assert client.post("/api/v1/ai/extract-order", json={"message": "short"}).status_code == 422
+
 
 def test_create_and_list_order():
     ORDERS.clear()
-    payload = {"customer_name":"Demo Customer","product":"Cake","quantity":1,"unit_price":"1200","advance_payment":"200"}
+    payload = {"customer_name": "Demo Customer", "product": "Cake", "quantity": 1, "unit_price": "1200", "advance_payment": "200"}
     response = client.post("/api/v1/orders", json=payload)
     assert response.status_code == 201
     assert response.json()["outstanding"] == "1000"
+    assert response.json()["items"][0]["product"] == "Cake"
     assert len(client.get("/api/v1/orders").json()) == 1
 
 
 def test_order_status_workflow_and_rejects_invalid_status():
     ORDERS.clear()
-    payload = {"customer_name":"Status Customer","product":"Cake","unit_price":"500"}
+    payload = {"customer_name": "Status Customer", "product": "Cake", "unit_price": "500"}
     created = client.post("/api/v1/orders", json=payload)
     assert created.status_code == 201
     order_id = created.json()["id"]
@@ -33,3 +37,39 @@ def test_order_status_workflow_and_rejects_invalid_status():
 
     invalid = client.patch(f"/api/v1/orders/{order_id}/status", json={"status": "shipped"})
     assert invalid.status_code == 422
+
+
+def test_create_multi_item_order_and_delete():
+    ORDERS.clear()
+    payload = {
+        "customer_name": "Priya",
+        "delivery_date": "Friday",
+        "items": [
+            {"product": "Chocolate cakes", "quantity": 2, "line_total": "1200"},
+            {"product": "Cupcakes", "quantity": 12, "line_total": "480"},
+        ],
+        "advance_payment": "500",
+        "customisation": "Eggless",
+        "raw_message": "Original customer message",
+    }
+    response = client.post("/api/v1/orders", json=payload)
+    assert response.status_code == 201
+    order = response.json()
+    assert len(order["items"]) == 2
+    assert order["total"] == "1680"
+    assert order["amount_paid"] == "500"
+    assert order["outstanding"] == "1180"
+    assert order["delivery_date"] == "Friday"
+
+    deleted = client.delete(f"/api/v1/orders/{order['id']}")
+    assert deleted.status_code == 204
+    assert client.get("/api/v1/orders").json() == []
+
+
+def test_rejects_advance_greater_than_order_total():
+    ORDERS.clear()
+    response = client.post("/api/v1/orders", json={
+        "customer_name": "Test", "items": [{"product": "Cake", "quantity": 1, "line_total": "500"}],
+        "advance_payment": "600"
+    })
+    assert response.status_code == 422
