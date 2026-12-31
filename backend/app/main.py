@@ -11,6 +11,7 @@ from app.schemas import (
     OrderStatus, PaymentCreate, PaymentStatus, StatusUpdate,
 )
 from app.store import ORDERS, dashboard
+from app.demo_data import build_demo_orders
 
 app = FastAPI(title="OrderFlow AI API", version="0.2.0")
 app.add_middleware(
@@ -37,6 +38,15 @@ async def health():
 @router.post("/ai/extract-order", response_model=ExtractedOrder)
 async def extract_order(payload: ExtractRequest):
     return await extract(payload.message)
+
+
+@router.post("/demo/load", response_model=list[OrderOut])
+async def load_demo_workspace():
+    """Load fictional bakery data into an empty in-memory workspace."""
+    if ORDERS:
+        raise HTTPException(409, "Demo data can only be loaded into an empty workspace.")
+    ORDERS.extend(build_demo_orders())
+    return ORDERS
 
 
 @router.get("/orders", response_model=list[OrderOut])
