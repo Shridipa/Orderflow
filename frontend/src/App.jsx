@@ -165,6 +165,7 @@ export default function App() {
   const [active, setActive] = useState("dashboard"), [orders, setOrders] = useState([]), [connected, setConnected] = useState(false);
   const [loading, setLoading] = useState(true), [saving, setSaving] = useState(false), [demoLoading, setDemoLoading] = useState(false), [busyId, setBusyId] = useState(null);
   const [toast, setToast] = useState(""), [error, setError] = useState("");
+  const [paymentOrder, setPaymentOrder] = useState(null), [paymentAmount, setPaymentAmount] = useState(""), [paymentMethod, setPaymentMethod] = useState("Cash"), [paymentNote, setPaymentNote] = useState("");
   const timer = useRef(null);
   function notify(message) { setToast(message); clearTimeout(timer.current); timer.current = setTimeout(() => setToast(""), 2600); }
   async function loadOrders() {
@@ -204,17 +205,21 @@ export default function App() {
     catch (err) { setError(err.message || "Could not update status."); }
     finally { setBusyId(null); }
   }
-  async function collectPayment(order) {
-    const entered = window.prompt("Enter payment received for " + order.orderNumber + ". Outstanding: " + money(order.balance), String(order.balance));
-    if (entered === null) return;
-    const amount = Number(entered);
-    if (!Number.isFinite(amount) || amount <= 0) { notify("Enter a valid payment amount greater than zero."); return; }
-    if (amount > order.balance) { notify("Payment cannot exceed the outstanding balance."); return; }
-    setBusyId(order.id); setError("");
+  function collectPayment(order) {
+    setPaymentOrder(order); setPaymentAmount(String(order.balance)); setPaymentMethod("Cash"); setPaymentNote("");
+  }
+  async function submitPayment(event) {
+    event.preventDefault();
+    if (!paymentOrder) return;
+    const amount = Number(paymentAmount);
+    if (!Number.isFinite(amount) || amount <= 0) { notify("Enter a payment amount greater than zero."); return; }
+    if (amount > paymentOrder.balance) { notify("Payment cannot exceed the outstanding balance."); return; }
+    setBusyId(paymentOrder.id); setError("");
     try {
-      const updated = await request("/orders/" + order.id + "/payments", { method: "POST", body: JSON.stringify({ amount }) });
-      setOrders(old => old.map(item => item.id === order.id ? fromApi(updated) : item));
-      notify("Payment of " + money(amount) + " recorded for " + order.orderNumber + ".");
+      const updated = await request("/orders/" + paymentOrder.id + "/payments", { method: "POST", body: JSON.stringify({ amount, method: paymentMethod, note: paymentNote.trim() || null }) });
+      setOrders(old => old.map(item => item.id === paymentOrder.id ? fromApi(updated) : item));
+      notify("Payment of " + money(amount) + " recorded for " + paymentOrder.orderNumber + ".");
+      setPaymentOrder(null);
     } catch (err) { setError(err.message || "Could not record payment."); }
     finally { setBusyId(null); }
   }
@@ -228,5 +233,18 @@ export default function App() {
   return <div className="app-shell"><Sidebar active={active} onSelect={setActive} count={orders.length} connected={connected}/><main className="main">
     {error && <p role="alert" className="api-error">{error}</p>}
     {loading ? <div className="card">Loading orders from backend...</div> : active === "dashboard" ? <BusinessOverview orders={orders} onLoadDemo={loadDemo} demoLoading={demoLoading} onOpenOrders={() => setActive("book")}/> : active === "new" ? <NewOrder onSave={saveOrder} notify={notify} saving={saving}/> : <OrderBook orders={orders} onStatus={updateStatus} onDelete={deleteOrder} onNew={() => setActive("new")} onLoadDemo={loadDemo} demoLoading={demoLoading} busyId={busyId} onCollectPayment={collectPayment}/>}
-  </main><div className={"toast " + (toast ? "show" : "")}>{toast}</div></div>;
+  </main>
+    {paymentOrder && <div className="modal-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget && !busyId) setPaymentOrder(null); }}>
+      <section className="payment-modal" role="dialog" aria-modal="true" aria-labelledby="payment-title">
+        <div className="modal-heading"><div><span className="eyebrow">Payment entry</span><h2 id="payment-title">Collect payment</h2><p>{paymentOrder.orderNumber} · {paymentOrder.customer}</p></div><button type="button" className="icon-btn modal-close" aria-label="Close payment form" disabled={Boolean(busyId)} onClick={() => setPaymentOrder(null)}>×</button></div>
+        <div className="payment-due"><span>Outstanding balance</span><strong>{money(paymentOrder.balance)}</strong></div>
+        <form onSubmit={submitPayment}>
+          <div className="form-group"><label htmlFor="payment-amount">Amount received (₹)</label><input id="payment-amount" type="number" min="0.01" max={paymentOrder.balance} step="0.01" required autoFocus value={paymentAmount} onChange={event => setPaymentAmount(event.target.value)}/><small className="field-help">Enter an amount up to the outstanding balance.</small></div>
+          <div className="form-group"><label htmlFor="payment-method">Payment method</label><select id="payment-method" value={paymentMethod} onChange={event => setPaymentMethod(event.target.value)}><option>Cash</option><option>UPI</option><option>Bank transfer</option><option>Card</option><option>Other</option></select></div>
+          <div className="form-group"><label htmlFor="payment-note">Note <span className="optional-label">Optional</span></label><input id="payment-note" maxLength="200" value={paymentNote} onChange={event => setPaymentNote(event.target.value)} placeholder="Reference or short note"/></div>
+          <div className="modal-actions"><button type="button" className="btn btn-secondary" disabled={Boolean(busyId)} onClick={() => setPaymentOrder(null)}>Cancel</button><button type="submit" className="btn btn-primary" disabled={Boolean(busyId)}>{busyId === paymentOrder.id ? "Saving..." : "Record payment"}</button></div>
+        </form>
+      </section>
+    </div>}
+    <div className={"toast " + (toast ? "show" : "")}>{toast}</div></div>;
 }
