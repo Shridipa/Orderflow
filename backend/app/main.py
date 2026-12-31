@@ -3,7 +3,7 @@ from uuid import uuid4
 from fastapi import FastAPI, APIRouter, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
-from app.schemas import ExtractRequest, ExtractedOrder, OrderCreate, OrderOut, StatusUpdate, PaymentCreate, DashboardSummary, PaymentStatus
+from app.schemas import ExtractRequest, ExtractedOrder, OrderCreate, OrderOut, StatusUpdate, PaymentCreate, DashboardSummary, PaymentStatus, OrderStatus
 from app.ai import extract
 from app.store import ORDERS, dashboard
 
