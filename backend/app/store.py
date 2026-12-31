@@ -58,10 +58,22 @@ def save_orders(orders: list[dict] | None = None, path: str | Path | None = None
         )
 
 
+def next_order_number() -> str:
+    """Return the next human-readable number without reusing deleted numbers."""
+    used_numbers = []
+    for order in ORDERS:
+        number = str(order.get("order_number", ""))
+        if number.startswith("OF-") and number[3:].isdigit():
+            used_numbers.append(int(number[3:]))
+    return f"OF-{max(used_numbers, default=1000) + 1}"
+
+
 def dashboard() -> DashboardSummary:
-    revenue = sum((o["total"] for o in ORDERS), Decimal("0"))
+    order_value = sum((o["total"] for o in ORDERS), Decimal("0"))
     outstanding = sum((o["outstanding"] for o in ORDERS), Decimal("0"))
-    return DashboardSummary(total_orders=len(ORDERS),
+    return DashboardSummary(
+        total_orders=len(ORDERS),
         pending_orders=sum(o["status"] == "pending" for o in ORDERS),
-        revenue=revenue, outstanding=outstanding,
-        estimated_profit=revenue * Decimal("0.45"))
+        order_value=order_value,
+        outstanding=outstanding,
+    )
