@@ -130,3 +130,36 @@ def test_payment_cannot_exceed_outstanding_balance():
     assert response.status_code == 422
     assert ORDERS[0]["amount_paid"] == 200
     assert ORDERS[0]["outstanding"] == 800
+
+
+def test_payment_history_records_advance_and_later_collections():
+    ORDERS.clear()
+    created = client.post("/api/v1/orders", json={
+        "customer_name": "History Customer",
+        "items": [{"product": "Cake", "quantity": 1, "line_total": "1000"}],
+        "advance_payment": "200"
+    })
+    order_id = created.json()["id"]
+    initial = created.json()["payments"]
+    assert len(initial) == 1
+    assert initial[0]["amount"] == "200"
+    assert initial[0]["method"] == "Advance"
+
+    response = client.post(f"/api/v1/orders/{order_id}/payments", json={
+        "amount": "300", "method": "UPI", "note": "Paid at pickup"
+    })
+    assert response.status_code == 200
+    history = response.json()["payments"]
+    assert len(history) == 2
+    assert history[1]["amount"] == "300"
+    assert history[1]["method"] == "UPI"
+    assert history[1]["note"] == "Paid at pickup"
+
+
+def test_demo_orders_include_payment_history_for_simulated_advances():
+    ORDERS.clear()
+    response = client.post("/api/v1/demo/load")
+    assert response.status_code == 200
+    for order in response.json():
+        if float(order["amount_paid"]) > 0:
+            assert sum(float(payment["amount"]) for payment in order["payments"]) == float(order["amount_paid"])
